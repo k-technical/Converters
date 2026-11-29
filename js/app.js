@@ -42,6 +42,10 @@ function switchTab(tabName) {
         targetPanel.style.display = 'flex';
     }
 
+    // Вкладка OCR длинная: рабочая область растёт по содержимому, страница прокручивается обычным образом
+    const main = document.querySelector('.main-content');
+    if (main) main.classList.toggle('tall', tabName === 'ocr');
+
     // Вкладка ручной загрузки: показываем выбранный конвертер
     if (tabName === 'manual') manualShow(document.getElementById('manual-select').value);
     

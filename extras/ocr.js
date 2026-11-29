@@ -500,8 +500,8 @@ async function ocrStart() {
         document.getElementById('ocr-apply').style.display = 'block';
         document.getElementById('ocr-modes').style.display = 'flex';
         ocrSetMode(ocrMode);
-        const list = document.getElementById('ocr-list');
-        if (list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        const modes = document.getElementById('ocr-modes');
+        if (modes.scrollIntoView) modes.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } catch (e) {
         ocrProgress('');
         handleError(e);

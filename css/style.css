@@ -512,3 +512,9 @@ textarea:focus {
 .ocr-row input.low { border-color: #d29922; }
 .ocr-row input[type="checkbox"] { flex: none; width: 18px; height: 18px; padding: 0; }
 #ocr-info { white-space: pre-line; }
+
+/* Вкладка OCR: рабочая область не ограничена по высоте, превью справа остаётся на экране */
+.main-content.tall { height: auto; min-height: 520px; max-height: none; overflow: visible; align-items: flex-start; }
+.main-content.tall .left-panel { height: auto; overflow: visible; }
+.main-content.tall .tab-panel { height: auto; overflow: visible; padding-right: 0; }
+.main-content.tall .right-panel { position: sticky; top: 16px; align-self: flex-start; height: calc(100vh - 130px); min-height: 520px; }
