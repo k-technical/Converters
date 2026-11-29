@@ -3,6 +3,9 @@ let ocrSource = '';        // исходный текст SVG
 let ocrGroups = [];        // все группы документа (в порядке querySelectorAll('g'))
 let ocrItems = [];         // найденные надписи
 let ocrBusy = false;
+let ocrMode = 'result';    // режим превью: result | original | overlay
+let ocrSkipInfo = { real: 0, outline: 0, big: 0 };
+const OCR_MIN_CONF = 70;   // ниже этой уверенности надпись по умолчанию не заменяется
 let ocrFocusId = null;     // надпись, выбранная в списке (подсвечивается на превью)
 let ocrLiveTimer = null;
 let ocrCropDoc = null;     // разобранный документ для картинок надписей (разбираем один раз за запуск)
@@ -30,7 +33,7 @@ function ocrParse(text) {
     return doc;
 }
 
-// Загрузка SVG и поиск группы с надписями
+// Загрузка SVG, проверка типа текста и поиск группы с надписями
 function ocrSetSvg(text, name) {
     try {
         const doc = ocrParse(text);
@@ -41,23 +44,27 @@ function ocrSetSvg(text, name) {
         document.getElementById('ocr-progress').textContent = '';
         document.getElementById('ocr-apply').style.display = 'none';
         document.getElementById('ocr-download').style.display = 'none';
+        document.getElementById('ocr-modes').style.display = 'none';
 
+        const isGlyphKid = c => !/^(title|desc|defs|style|metadata|text|tspan)$/i.test(c.tagName);
         const sel = document.getElementById('ocr-group');
         sel.innerHTML = '';
         const cands = [];
         ocrGroups.forEach((g, idx) => {
-            const kids = Array.from(g.children).filter(c => !/^(title|desc|defs|style|metadata)$/i.test(c.tagName));
+            const kids = Array.from(g.children).filter(isGlyphKid);
             if (!kids.length) return;
             const strong = OCR_GROUP_NAMES.test(g.getAttribute('id') || '') || OCR_GROUP_NAMES.test(g.getAttribute('data-name') || '');
-            const onlyShapes = kids.every(c => c.tagName === 'path' || (c.tagName === 'g' && !c.querySelector('circle')));
+            // Подгруппы букв обычно без id и без текста внутри; сектора и прочие именованные группы сюда не относятся
+            const onlyShapes = kids.every(c => c.tagName === 'path' || (c.tagName === 'g' && !c.querySelector('circle, text') && !c.getAttribute('id')));
             if (strong || (onlyShapes && kids.length >= 3 && !g.querySelector('circle'))) {
                 cands.push({ idx, kids: kids.length, strong, name: decodeIdEscapes(g.getAttribute('id') || g.getAttribute('data-name') || '') });
             }
         });
         // Нет подходящих групп: даём выбрать любую
-        if (!cands.length) {
+        const fallback = !cands.length;
+        if (fallback) {
             ocrGroups.forEach((g, idx) => {
-                const n = g.children.length;
+                const n = Array.from(g.children).filter(isGlyphKid).length;
                 if (n) cands.push({ idx, kids: n, strong: false, name: decodeIdEscapes(g.getAttribute('id') || g.getAttribute('data-name') || '') });
             });
         }
@@ -69,13 +76,34 @@ function ocrSetSvg(text, name) {
         });
         const best = cands.find(c => c.strong) || cands.slice().sort((a, b) => b.kids - a.kids)[0];
         if (best) sel.value = String(best.idx);
-        document.getElementById('ocr-info').textContent = '✓ ' + name + (best ? '' : ': групп с надписями не найдено');
+
+        // Что за текст в схеме: настоящие <text> или контуры букв
+        const realTexts = Array.from(doc.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).length;
+        const lines = ['✓ ' + name];
+        const chosen = best ? cands.find(c => String(c.idx) === sel.value) : null;
+        if (realTexts) lines.push('Настоящих текстовых элементов <text>: ' + realTexts + (chosen && !fallback ? '' : ' (OCR для них не нужен)'));
+        if (chosen && !fallback) lines.push('Текст в кривых: группа «' + (chosen.name || 'без имени') + '», объектов: ' + chosen.kids);
+        else if (fallback && realTexts) lines.push('Текст в кривых не найден: надписи в схеме уже настоящие, OCR не нужен');
+        else if (chosen) lines.push('Групп с надписями-контурами не найдено, выбрана любая группа: проверьте, что в ней буквы');
+        else lines.push(realTexts ? 'Текста в кривых нет: надписи в схеме уже настоящие' : 'Надписей не найдено');
+        document.getElementById('ocr-info').textContent = lines.join('\n');
     } catch (e) {
         handleError(e);
     }
 }
 
 // ---- Геометрия надписей ----
+// Заливка первого контура элемента: inline-стиль, атрибут, затем вычисленный стиль (классы из <style>)
+function ocrEffectiveFill(el) {
+    const shape = /^(path|polygon|rect|ellipse|circle|polyline)$/i.test(el.tagName) ? el : el.querySelector('path,polygon,rect,ellipse,circle,polyline');
+    if (!shape) return '';
+    const m = (shape.getAttribute('style') || '').match(/fill\s*:\s*([^;]+)/i);
+    if (m) return m[1].trim().toLowerCase();
+    const attr = (shape.getAttribute('fill') || '').trim().toLowerCase();
+    if (attr) return attr;
+    try { return (window.getComputedStyle(shape).fill || '').toLowerCase(); } catch (e) { return ''; }
+}
+
 function ocrBoxByMatrix(b, m) {
     const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
         .map(p => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]);
@@ -95,15 +123,23 @@ function ocrCollectItems(groupIdx) {
     host.appendChild(live);
     const liveGroup = Array.from(live.querySelectorAll('g'))[groupIdx];
     const items = [];
+    ocrSkipInfo = { real: 0, outline: 0, big: 0 };
+    const vb = parseViewBox(live.getAttribute('viewBox')) || [0, 0, parseFloat(live.getAttribute('width')) || 0, parseFloat(live.getAttribute('height')) || 0];
+    const docW = vb[2] || Infinity, docH = vb[3] || Infinity;
     try {
         Array.from(liveGroup.children).forEach((el, childIndex) => {
             if (/^(title|desc|defs|style|metadata)$/i.test(el.tagName)) return;
+            if (/^(text|tspan)$/i.test(el.tagName)) { ocrSkipInfo.real++; return; }   // настоящий текст
             let bb = null;
             try { bb = el.getBBox(); } catch (e) { bb = null; }
             if (!bb || !(bb.width > 0) || !(bb.height > 0)) return;
+            // Линии и контуры без заливки: это не буквы
+            if (ocrEffectiveFill(el) === 'none') { ocrSkipInfo.outline++; return; }
             const own = svgParseTransform(el.getAttribute('transform') || '');
             const abs = svgAccumulatedMatrix(el);
             const absBox = ocrBoxByMatrix(bb, abs);
+            // Слишком большие фигуры (сцена, фон) не надписи
+            if (absBox.width > docW * 0.6 || absBox.height > docH * 0.6) { ocrSkipInfo.big++; return; }
             let angle = Math.atan2(abs[1], abs[0]) * 180 / Math.PI;
             let ownAngle = Math.atan2(own[1], own[0]) * 180 / Math.PI;
             // Вытянутый по вертикали контур без поворота: скорее всего вертикальная надпись
@@ -250,10 +286,11 @@ async function ocrRecognizeItem(worker, item) {
         }
         if (bestConf > 85) break;
     }
-    return bestText
+    const clean = bestText
         .replace(/[^\w\s.,!?\-+=/\\().\u0400-\u04FF]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
+    return { text: clean, conf: clean ? bestConf : 0 };
 }
 
 function ocrLoadEngine() {
@@ -265,6 +302,19 @@ function ocrLoadEngine() {
         s.onerror = () => reject(new Error('Не удалось загрузить распознавание (нужен интернет)'));
         document.head.appendChild(s);
     });
+}
+
+// Оформление строки: пусто (красный), сомнительно (оранжевый); флажок «заменять» по умолчанию стоит у уверенных
+function ocrMarkRow(item) {
+    const input = document.getElementById('input-' + item.id);
+    const use = document.getElementById('use-' + item.id);
+    if (!input || !use) return;
+    const has = !!input.value.trim();
+    const low = has && typeof item.conf === 'number' && item.conf < OCR_MIN_CONF && !item.edited;
+    input.classList.toggle('empty', !has);
+    input.classList.toggle('low', low);
+    if (!has) use.checked = false;
+    else if (!use.dataset.touched && !item.edited) use.checked = !low;
 }
 
 function ocrToSentenceCase(t) {
@@ -293,18 +343,33 @@ function ocrDrawHighlight() {
     svg.appendChild(r);
 }
 
-// Превью с применёнными текстами: обновляется при правке полей
-function ocrLivePreview() {
+// Превью: результат, оригинал или наложение распознанного текста (красным) на контуры
+function ocrRenderPreview() {
     if (!ocrItems.length) return;
     try {
         const res = ocrBuildResult();
-        if (!res.replaced) return;
-        showPreview(res.svg);
-        document.getElementById('ocr-download').style.display = 'block';
+        // Скачивается всегда результат с заменой, независимо от режима просмотра
+        if (res.replaced) { currentSvgResult = res.svg; window.lastResultSvg = res.svg; }
+        let shown = res.svg;
+        if (ocrMode === 'original') shown = ocrSource;
+        else if (ocrMode === 'overlay') shown = ocrBuildResult({ overlay: true }).svg;
+        else if (!res.replaced) return;
+        document.getElementById('previewContainer').innerHTML = sanitizeForPreview(shown);
+        document.getElementById('ocr-download').style.display = res.replaced ? 'block' : 'none';
         ocrDrawHighlight();
     } catch (e) {
         handleError(e);
     }
+}
+
+function ocrLivePreview() {
+    ocrRenderPreview();
+}
+
+function ocrSetMode(mode) {
+    ocrMode = mode;
+    document.querySelectorAll('#ocr-modes button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+    ocrRenderPreview();
 }
 
 function ocrScheduleLive() {
@@ -336,8 +401,16 @@ function ocrRenderList() {
         input.placeholder = 'Не распознано: введите текст';
         input.value = '';
         input.className = 'empty';
+        const use = document.createElement('input');
+        use.type = 'checkbox';
+        use.id = 'use-' + item.id;
+        use.title = 'Заменить контуры этим текстом';
+        use.addEventListener('change', () => { use.dataset.touched = '1'; ocrScheduleLive(); });
         input.addEventListener('input', () => {
-            input.classList.toggle('empty', !input.value.trim());
+            // Ручная правка: текст нужен, включаем замену
+            item.edited = true;
+            if (input.value.trim()) use.checked = true;
+            ocrMarkRow(item);
             ocrScheduleLive();
         });
         input.addEventListener('focus', () => { ocrFocusId = item.id; ocrDrawHighlight(); });
@@ -345,6 +418,7 @@ function ocrRenderList() {
         row.appendChild(num);
         row.appendChild(img);
         row.appendChild(input);
+        row.appendChild(use);
         list.appendChild(row);
     });
 }
@@ -397,14 +471,17 @@ async function ocrStart() {
                 const item = queue.shift();
                 const input = document.getElementById('input-' + item.id);
                 try {
-                    let text;
-                    if (cache.has(item.imgDataUrl)) text = await cache.get(item.imgDataUrl);
+                    let res;
+                    if (cache.has(item.imgDataUrl)) res = await cache.get(item.imgDataUrl);
                     else {
                         const p = ocrRecognizeItem(worker, item);
                         cache.set(item.imgDataUrl, p);
-                        text = await p;
+                        res = await p;
                     }
+                    const text = res.text;
+                    item.conf = res.conf;
                     if (input) input.value = (sentence && text) ? ocrToSentenceCase(text) : (text || '');
+                    ocrMarkRow(item);
                 } catch (err) {
                     console.error('Ошибка распознавания', item.id, err);
                 }
@@ -414,10 +491,15 @@ async function ocrStart() {
         await Promise.all(workers.map(w => w.terminate().catch(() => {})));
 
         const recognized = ocrItems.filter(it => (document.getElementById('input-' + it.id) || {}).value).length;
-        document.querySelectorAll('#ocr-list input').forEach(inp => inp.classList.toggle('empty', !inp.value.trim()));
-        ocrProgress('Распознано ' + recognized + ' из ' + ocrItems.length + '. Результат уже показан справа. Проверьте тексты в списке ниже (красная рамка на превью показывает выбранную надпись), поправьте ошибки, затем нажмите «Применить»');
+        ocrItems.forEach(ocrMarkRow);
+        const doubtful = ocrItems.filter(it => { const u = document.getElementById('use-' + it.id); const i2 = document.getElementById('input-' + it.id); return i2 && i2.value.trim() && u && !u.checked; }).length;
+        const skipped = ocrSkipInfo.real + ocrSkipInfo.outline + ocrSkipInfo.big;
+        ocrProgress('Распознано ' + recognized + ' из ' + ocrItems.length + (doubtful ? ', сомнительных (не заменяются, оранжевые): ' + doubtful : '') +
+            (skipped ? '. Пропущено не букв: ' + skipped + ' (линии, фигуры, настоящий текст)' : '') +
+            '. Сверьте на превью справа кнопками «Результат / Оригинал / Наложение», поправьте тексты в списке ниже и нажмите «Применить»');
         document.getElementById('ocr-apply').style.display = 'block';
-        ocrLivePreview();
+        document.getElementById('ocr-modes').style.display = 'flex';
+        ocrSetMode(ocrMode);
         const list = document.getElementById('ocr-list');
         if (list.scrollIntoView) list.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (e) {
@@ -430,21 +512,23 @@ async function ocrStart() {
 }
 
 // Замена контуров на <text>
-function ocrBuildResult() {
+function ocrBuildResult(opts) {
+    opts = opts || {};
     const doc = ocrParse(ocrSource);
     const group = Array.from(doc.querySelectorAll('g'))[ocrItems[0].groupIdx];
     const kids = Array.from(group.children);
     const fontFamily = document.getElementById('ocr-font').value.trim() || 'Arial, sans-serif';
     const fontSize = parseInt(document.getElementById('ocr-size').value, 10) || 12;
-    const color = document.getElementById('ocr-color').value || '#868686';
+    const color = opts.overlay ? '#ff3b30' : (document.getElementById('ocr-color').value || '#868686');
     const autoSize = document.getElementById('ocr-autosize').checked;
     let replaced = 0;
 
     ocrItems.forEach(item => {
         const input = document.getElementById('input-' + item.id);
+        const use = document.getElementById('use-' + item.id);
         const value = input ? input.value.trim() : '';
         const el = kids[item.childIndex];
-        if (!value || !el || !el.parentNode) return;
+        if (!value || !el || !el.parentNode || (use && !use.checked)) return;
 
         const pb = item.parentBox;
         const cx = pb.x + pb.width / 2;
@@ -468,7 +552,8 @@ function ocrBuildResult() {
         t.setAttribute('text-anchor', 'middle');
         t.textContent = value;
         if (Math.abs(angle) > 0.5) t.setAttribute('transform', 'rotate(' + angle + ' ' + t.getAttribute('x') + ' ' + t.getAttribute('y') + ')');
-        el.parentNode.replaceChild(t, el);
+        if (opts.overlay) el.parentNode.insertBefore(t, el.nextSibling);   // наложение: контуры остаются
+        else el.parentNode.replaceChild(t, el);
         replaced++;
     });
     return { svg: new XMLSerializer().serializeToString(doc), replaced: replaced };
@@ -479,9 +564,7 @@ function ocrApply() {
         if (!ocrItems.length) throw new Error('Сначала распознайте надписи');
         const res = ocrBuildResult();
         if (!res.replaced) throw new Error('Нет текстов для замены: заполните хотя бы одно поле');
-        showPreview(res.svg);
-        document.getElementById('ocr-download').style.display = 'block';
-        ocrDrawHighlight();
+        ocrRenderPreview();
         setStatus('');
     } catch (e) {
         handleError(e);
@@ -505,6 +588,8 @@ function ocrClear() {
     document.getElementById('ocr-progress').textContent = '';
     document.getElementById('ocr-apply').style.display = 'none';
     document.getElementById('ocr-download').style.display = 'none';
+    document.getElementById('ocr-modes').style.display = 'none';
+    ocrMode = 'result';
     clearResult();
 }
 
