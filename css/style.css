@@ -506,3 +506,9 @@ textarea:focus {
 #panel-ocr .params input[type="color"] { height: 34px; padding: 2px; }
 .ocr-row input.empty { border-color: #f85149; }
 .ocr-row img { cursor: pointer; }
+.ocr-modes { display: flex; gap: 8px; }
+.ocr-modes .btn { padding: 8px; }
+.ocr-modes .btn.active { background: rgba(88,166,255,.3); border-color: #58a6ff; color: #fff; }
+.ocr-row input.low { border-color: #d29922; }
+.ocr-row input[type="checkbox"] { flex: none; width: 18px; height: 18px; padding: 0; }
+#ocr-info { white-space: pre-line; }
