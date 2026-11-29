@@ -209,6 +209,11 @@
                     </div>
                     <button class="btn primary" onclick="ocrStart()">Распознать</button>
                     <div class="hint" id="ocr-progress"></div>
+                    <div class="ocr-modes" id="ocr-modes" style="display:none;">
+                        <button class="btn active" data-mode="result" onclick="ocrSetMode('result')">Результат</button>
+                        <button class="btn" data-mode="original" onclick="ocrSetMode('original')">Оригинал</button>
+                        <button class="btn" data-mode="overlay" onclick="ocrSetMode('overlay')">Наложение</button>
+                    </div>
                     <div id="ocr-list"></div>
                     <button class="btn" id="ocr-apply" style="display:none;" onclick="ocrApply()">Применить</button>
                     <button class="btn" id="ocr-download" style="display:none;" onclick="ocrDownload()">Скачать SVG</button>
