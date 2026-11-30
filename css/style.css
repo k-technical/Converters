@@ -506,8 +506,7 @@ textarea:focus {
 #panel-ocr .params input[type="color"] { height: 34px; padding: 2px; }
 .ocr-row input.empty { border-color: #f85149; }
 .ocr-row img { cursor: pointer; }
-.ocr-modes { display: flex; gap: 8px; }
-.ocr-modes .btn { padding: 8px; }
+
 .ocr-modes .btn.active { background: rgba(88,166,255,.3); border-color: #58a6ff; color: #fff; }
 .ocr-row input.low { border-color: #d29922; }
 .ocr-row input[type="checkbox"] { flex: none; width: 18px; height: 18px; padding: 0; }
@@ -518,3 +517,12 @@ textarea:focus {
 .main-content.tall .left-panel { height: auto; overflow: visible; }
 .main-content.tall .tab-panel { height: auto; overflow: visible; padding-right: 0; }
 .main-content.tall .right-panel { position: sticky; top: 16px; align-self: flex-start; height: calc(100vh - 130px); min-height: 520px; }
+
+/* Ряды кнопок: делят ширину поровну (у .btn width: 100% и flex-shrink: 0, поэтому в ряду они уезжали вправо) */
+.btn-row, .ocr-modes { display: flex; gap: 10px; width: 100%; }
+.btn-row .btn, .ocr-modes .btn { flex: 1 1 0; width: auto; min-width: 0; }
+.ocr-modes .btn { padding: 8px; }
+/* Параметры OCR: флажки в строку, числовые поля как остальные */
+.params > label.chk { flex-direction: row; align-items: center; gap: 8px; color: #c9d1d9; grid-column: 1 / -1; }
+.params > label.chk input[type="checkbox"] { width: 18px; height: 18px; flex: none; padding: 0; }
+.params input[type="number"] { width: 100%; padding: 8px 10px; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #c9d1d9; font-size: 13px; }
