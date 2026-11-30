@@ -46,16 +46,6 @@ window.addEventListener('message', (e) => {
     try { autoWin.close(); } catch (err) { /* окно можно закрыть вручную */ }
 });
 
-async function autoPaste() {
-    try {
-        const d = JSON.parse(await navigator.clipboard.readText());
-        if (!d || !AUTO_HANDLERS[d.type]) throw new Error('not bundle');
-        autoDispatch(d);
-    } catch (e) {
-        setStatus('В буфере нет данных от помощника (нажмите «Копировать для конвертера» на странице)', true);
-    }
-}
-
 function autoDownload() {
     if (!autoType || !AUTO_HANDLERS[autoType]) { setStatus('Нет результата для скачивания', true); return; }
     AUTO_HANDLERS[autoType].download();
