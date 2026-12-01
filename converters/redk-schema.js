@@ -428,7 +428,7 @@ function buildRedkSVG() {
 
     for (let [sectorName, originalElement] of sectorToContourMap.entries()) {
         const sectorGroup = document.createElementNS(ns, 'g');
-        const groupId = encodeForId(cleanName(sectorName, 'sector'));
+        const groupId = encodeForId(sectorTitle(sectorName, 'sector'));
         sectorGroup.setAttribute('id', groupId);
 
         const contourClone = svgCloneKeepPosition(originalElement);

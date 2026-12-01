@@ -299,7 +299,7 @@ function processTlandSVG(svgText) {
         // Создаём группу
         const g = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
         // Делаем безопасное имя для id
-        const safeId = cleanName(sectionName, 'sector').replace(/ /g, '_');
+        const safeId = sectorTitle(sectionName, 'sector').replace(/ /g, '_');
         g.setAttribute('id', safeId);
         g.setAttribute('data-sector', sectionName);
         g.setAttribute('class', 'sector-group');

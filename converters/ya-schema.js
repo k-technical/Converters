@@ -48,7 +48,7 @@ function yaApplyBundle(d) {
 
 
 function yaCleanGroupName(name) {
-    return cleanName(name, 'Без имени');
+    return sectorTitle(name, 'Без имени');
 }
 
 let yaStats = [];

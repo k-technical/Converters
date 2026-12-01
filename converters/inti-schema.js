@@ -83,12 +83,22 @@ function processInti() {
         if (document.getElementById('inti-grp').checked) {
             const g = {};
             list.forEach(s => (g[s[5]] = g[s[5]] || []).push(s));
-            body = Object.keys(g).map(k => `<g id="${esc(cleanName(names[k], 'sector'))}">\n${g[k].map(circle).join('\n')}\n</g>`).join('\n');
+            body = Object.keys(g).map(k => `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${g[k].map(circle).join('\n')}\n</g>`).join('\n');
         } else {
             body = list.map(circle).join('\n');
         }
         const back = intiSub ? `<g id="Подложка">${intiSub.inner}</g>\n` : '';
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}">\n${back}<g id="Места">\n${body}\n</g>\n</svg>`;
+        let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}">\n${back}<g id="Места">\n${body}\n</g>\n</svg>`;
+
+        // Масштаб под размер места: итоговое место 12 px (как в остальных конвертерах)
+        const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        if (parsed.querySelector('parsererror')) {
+            addWarn('Масштаб места 12 px не применён: подложка не читается как SVG');
+        } else {
+            const seatEls = Array.from(parsed.querySelectorAll('g[id="Места"] circle'));
+            if (seatEls.length) applySeatScale(parsed, seatEls);
+            svg = new XMLSerializer().serializeToString(parsed);
+        }
 
         showPreview(svg);
         setStatus('✓ Мест: ' + list.length);

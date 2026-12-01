@@ -188,6 +188,12 @@ function cleanName(name, fallback) {
     return s || (fallback || '');
 }
 
+// Название сектора/группы: очищенное, а если начинается с цифры, то с пробелом впереди
+function sectorTitle(name, fallback) {
+    const s = cleanName(name, fallback);
+    return /^\d/.test(s) ? ' ' + s : s;
+}
+
 // Раскодирует экранирование вида _x0020_ (пробел), _x0028_ ( и т. п. в id, которое делают графические редакторы
 function decodeIdEscapes(s) {
     return String(s == null ? '' : s).replace(/_x([0-9A-Fa-f]{4})_/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
