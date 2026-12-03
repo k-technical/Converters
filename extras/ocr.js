@@ -25,11 +25,13 @@ function initOcr() {
 
 async function readOcrFile(file) {
     ocrSetSvg((await file.text()).replace(/^\uFEFF/, ''), file.name);
+    if (ocrSource) ocrStart();
 }
 
 function ocrUseLast() {
     if (!window.lastResultSvg) { setStatus('Нет результата конвертера: сначала сконвертируйте схему или загрузите файл', true); return; }
     ocrSetSvg(window.lastResultSvg, 'последний результат');
+    if (ocrSource) ocrStart();
 }
 
 function ocrParse(text) {
@@ -42,15 +44,17 @@ function ocrParse(text) {
 function ocrFindGroups(doc) {
     const groups = Array.from(doc.querySelectorAll('g'));
     const isGlyphKid = c => !/^(title|desc|defs|style|metadata|text|tspan)$/i.test(c.tagName);
+    // Контур буквы: путь либо подпись-группа (без id, только пути, без текста и кругов)
+    const onlyPaths = el => Array.from(el.children).every(k => k.tagName === 'path' || (k.tagName === 'g' && !k.getAttribute('id') && k.children.length > 0 && onlyPaths(k)));
+    const looksLikeGlyph = c => c.tagName === 'path' || (c.tagName === 'g' && !c.getAttribute('id') && c.children.length > 0 && onlyPaths(c));
     const strong = [], other = [];
     groups.forEach((g, idx) => {
         const kids = Array.from(g.children).filter(isGlyphKid);
         if (!kids.length) return;
         const named = OCR_GROUP_NAMES.test(g.getAttribute('id') || '') || OCR_GROUP_NAMES.test(g.getAttribute('data-name') || '');
-        // Подгруппы букв обычно без id и без текста внутри; сектора и прочие именованные группы сюда не относятся
-        const onlyShapes = kids.every(c => c.tagName === 'path' || (c.tagName === 'g' && !c.querySelector('circle, text') && !c.getAttribute('id')));
+        const glyphKids = kids.filter(looksLikeGlyph).length;
         if (named) strong.push(idx);
-        else if (onlyShapes && kids.length >= 3 && !g.querySelector('circle')) other.push(idx);
+        else if (glyphKids >= 3 && glyphKids >= kids.length * 0.5) other.push(idx);
     });
     // Берём только внешние группы: вложенные (отдельные буквы внутри подписи) в список не попадают
     const chosen = strong.length ? strong : other;
@@ -114,6 +118,7 @@ function ocrCollectItems(groupIdx, startNumber) {
         Array.from(liveGroup.children).forEach((el, childIndex) => {
             if (/^(title|desc|defs|style|metadata)$/i.test(el.tagName)) return;
             if (/^(text|tspan)$/i.test(el.tagName)) { ocrSkipInfo.real++; return; }   // настоящий текст
+            if (/^(circle|ellipse|rect|line|polyline|image|use)$/i.test(el.tagName)) { ocrSkipInfo.outline++; return; }   // не контуры букв
             let bb = null;
             try { bb = el.getBBox(); } catch (e) { bb = null; }
             if (!bb || !(bb.width > 0) || !(bb.height > 0)) return;
@@ -418,7 +423,7 @@ async function ocrStart() {
         const groupIdxs = ocrFindGroups(doc);
         if (!groupIdxs.length) {
             const real = Array.from(doc.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).length;
-            throw new Error(real ? 'Текст в схеме уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры (текст в кривых)');
+            throw new Error(real ? 'Текст в схеме уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры: нет групп с контурами букв. Если буквы лежат отдельными путями, сгруппируйте каждую подпись');
         }
 
         ocrBusy = true;
@@ -426,7 +431,8 @@ async function ocrStart() {
         ocrSkipInfo = { real: 0, outline: 0, big: 0 };
         ocrItems = [];
         groupIdxs.forEach(gi => { ocrItems = ocrItems.concat(ocrCollectItems(gi, ocrItems.length)); });
-        if (!ocrItems.length) throw new Error('Не найдено подходящих надписей (линии и фигуры пропущены)');
+        if (!ocrItems.length) throw new Error('Не найдено подходящих надписей: все объекты групп оказались линиями, крупными фигурами или настоящим текстом');
+        if (ocrItems.length > 600) throw new Error('Слишком много отдельных контуров (' + ocrItems.length + '): похоже, буквы не собраны в подписи. Сгруппируйте буквы каждой подписи');
         ocrCropDoc = ocrParse(ocrSource);
         ocrGroups = Array.from(ocrCropDoc.querySelectorAll('g'));
 
