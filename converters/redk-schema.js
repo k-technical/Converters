@@ -200,6 +200,17 @@ function formatSeatLabel(seatId) {
 }
 
 // ---- Рекурсивный сбор элементов ----
+// Группа с контурами букв одной подписи: без id, внутри только пути и такие же вложенные группы без id
+function isGlyphGroup(g) {
+    if (g.getAttribute('id') || !g.children.length) return false;
+    let paths = 0;
+    const ok = (el) => Array.from(el.children).every(c => {
+        if (c.tagName === 'path') { paths++; return true; }
+        return c.tagName === 'g' && !c.getAttribute('id') && c.children.length > 0 && ok(c);
+    });
+    return ok(g) && paths > 0;
+}
+
 function collectElements(node, collections) {
     if (!node || !node.children) return;
     
@@ -207,6 +218,11 @@ function collectElements(node, collections) {
         const el = node.children[i];
         
         if (el.tagName === 'g') {
+            // Подпись из контуров букв (группа без id, только пути): сохраняем целиком, чтобы её можно было распознать
+            if (isGlyphGroup(el)) {
+                collections.texts.push(el);
+                continue;
+            }
             collectElements(el, collections);
             continue;
         }
