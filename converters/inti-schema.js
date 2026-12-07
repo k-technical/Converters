@@ -3,6 +3,7 @@ const INTI_PAL = ['#0275cc', '#db0000', '#54ba00', '#fabc41', '#ff00f7', '#00b7b
 let intiSectors = [];
 let intiSeats = [];
 let intiSub = null;
+let intiExtra = [];   // дополнительные слои подложки (если страница грузит несколько SVG)
 
 function initInti() {
     setupDropzone('inti-dropzone', 'inti-file', readIntiFile);
@@ -56,6 +57,20 @@ function parseInti(quiet) {
     return true;
 }
 
+// Дополнительный слой подложки: приводим к размеру основной
+function intiLayer(text, baseBox, number) {
+    const m = text.match(/<svg[^>]*>/i);
+    const vb = m && m[0].match(/viewBox\s*=\s*"([^"]*)"/i);
+    const box = vb ? parseViewBox(vb[1]) : null;
+    if (!m || !box) return '';
+    const inner = text.slice(text.indexOf(m[0]) + m[0].length, text.lastIndexOf('</svg>'));
+    let tr = 'translate(' + (-box[0]) + ' ' + (-box[1]) + ')';
+    if (baseBox && box[2] > 0 && box[3] > 0 && (Math.abs(box[2] - baseBox[2]) > 1 || Math.abs(box[3] - baseBox[3]) > 1)) {
+        tr = 'scale(' + (baseBox[2] / box[2]) + ' ' + (baseBox[3] / box[3]) + ') ' + tr;
+    }
+    return '<g id="Подложка ' + number + '" transform="' + tr + '">' + inner + '</g>\n';
+}
+
 function processInti() {
     try {
         parseInti(false);
@@ -70,7 +85,13 @@ function processInti() {
         const xs = list.map(s => s[3]), ys = list.map(s => s[4]), pad = r + 10;
         let x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
         let w = Math.max(...xs) + pad - x0, h = Math.max(...ys) + pad - y0;
-        if (intiSub) [x0, y0, w, h] = intiSub.vb;
+        // Подложка рисуется от левого верхнего угла холста, места лежат в координатах холста
+        let subShift = '';
+        if (intiSub) {
+            const [sx, sy, sw, sh] = intiSub.vb;
+            x0 = 0; y0 = 0; w = sw; h = sh;
+            if (sx || sy) subShift = ' transform="translate(' + (-sx) + ' ' + (-sy) + ')"';
+        }
 
         const useColor = document.getElementById('inti-col').checked;
         const circle = s => {
@@ -87,7 +108,8 @@ function processInti() {
         } else {
             body = list.map(circle).join('\n');
         }
-        const back = intiSub ? `<g id="Подложка">${intiSub.inner}</g>\n` : '';
+        let back = intiSub ? `<g id="Подложка"${subShift}>${intiSub.inner}</g>\n` : '';
+        intiExtra.forEach((t, k) => { back += intiLayer(t, intiSub ? intiSub.vb : null, k + 2); });
         let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}">\n${back}<g id="Места">\n${body}\n</g>\n</svg>`;
 
         // Масштаб под размер места: итоговое место 12 px (как в остальных конвертерах)
@@ -115,7 +137,7 @@ function clearInti() {
     document.getElementById('inti-file').value = '';
     document.getElementById('inti-subinfo').textContent = '';
     document.getElementById('inti-sec').innerHTML = '<option value="">все</option>';
-    intiSub = null; intiSectors = []; intiSeats = [];
+    intiSub = null; intiSectors = []; intiSeats = []; intiExtra = [];
     clearResult();
 }
 
@@ -123,6 +145,7 @@ function clearInti() {
 function intiApplyBundle(d) {
     if (!d || typeof d.json !== 'string') { setStatus('Неверный формат данных от помощника', true); return; }
     document.getElementById('inti-src').value = d.json;
+    intiExtra = Array.isArray(d.svgs) ? d.svgs.filter(x => typeof x === 'string' && x !== d.svg) : [];
     if (typeof d.svg === 'string' && d.svg) {
         document.getElementById('inti-subtxt').value = d.svg;
         loadIntiSub(d.svg);

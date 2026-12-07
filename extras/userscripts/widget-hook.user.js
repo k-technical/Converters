@@ -11,10 +11,13 @@
     if (window.__widgetHook) return;
     window.__widgetHook = true;
 
-    const VERSION = '1';
+    const VERSION = '2';
     const WAIT_SVG_MS = 4000; // сколько ждём подложку после того, как найдены данные
     let best = null;          // данные: [[сектора], [места]]
     let bestSvg = '';         // самая большая подложка (SVG) среди ответов страницы
+    const allSvgs = [];       // все SVG-ответы страницы (слои подложки), от больших к малым
+    const jsonLog = [];       // сводка по разобранным JSON (для диагностики)
+    const svgLog = [];        // сводка по SVG-ответам
     let timer = null;
     let sent = false;
 
@@ -25,6 +28,14 @@
         return Array.isArray(r) && Array.isArray(r[0]) && Array.isArray(r[1]) && r[1].length > 20 &&
             Array.isArray(r[1][0]) && r[1][0].length === 6 && typeof r[1][0][1] === 'string' &&
             typeof r[1][0][3] === 'number' && typeof r[1][0][4] === 'number';
+    }
+
+    function debugText() {
+        return 'Диагностика widget-hook (версия ' + VERSION + ')\n' + location.origin + location.pathname +
+            '\nнайдены данные мест: ' + (best ? best[1].length + ' мест, секторов ' + best[0].length : 'нет') +
+            '\nпример сектора: ' + (best && best[0][0] ? JSON.stringify(best[0][0]).slice(0, 300) : '-') +
+            '\nSVG-ответов: ' + allSvgs.length + '\n' + svgLog.join('\n') +
+            '\nJSON-ответов (больше 1500 симв.): ' + jsonLog.length + '\n' + jsonLog.join('\n');
     }
 
     function badge(text, payload) {
@@ -38,6 +49,11 @@
             document.body.appendChild(b);
         }
         b.textContent = text;
+        const dbg = document.createElement('button');
+        dbg.textContent = 'Копировать диагностику';
+        dbg.style.cssText = 'display:block;margin-top:8px;padding:6px 10px;border-radius:6px;border:1px solid #30363d;background:#161b22;color:#8b949e;cursor:pointer';
+        dbg.onclick = () => navigator.clipboard.writeText(debugText()).then(() => { dbg.textContent = 'Скопировано ✓'; });
+        b.appendChild(dbg);
         if (payload) {
             const btn = document.createElement('button');
             btn.textContent = 'Копировать для конвертера';
@@ -55,11 +71,11 @@
     function flush() {
         if (sent || !best) return;
         sent = true;
-        const payload = { type: 'inti-data', json: JSON.stringify(best), svg: bestSvg };
+        const payload = { type: 'inti-data', json: JSON.stringify(best), svg: bestSvg, svgs: allSvgs.slice(0, 4) };
         const op = getOpener();
         if (op) {
             op.postMessage(payload, '*');
-            badge('Отправлено в конвертер ✓ (мест: ' + best[1].length + (bestSvg ? ', подложка найдена' : ', без подложки') + ')');
+            badge('Отправлено в конвертер ✓ (мест: ' + best[1].length + (allSvgs.length > 1 ? ', слоёв подложки: ' + Math.min(4, allSvgs.length) : (bestSvg ? ', подложка найдена' : ', без подложки')) + ')');
         } else {
             badge('Нет связи с конвертером. Откройте страницу кнопкой из конвертера или скопируйте данные.', payload);
         }
@@ -79,15 +95,26 @@
     const JP = JSON.parse;
     JSON.parse = function () {
         const r = JP.apply(this, arguments);
-        try { if (isSeatData(r)) onSeatData(r); } catch (e) { /* не мешаем странице */ }
+        try {
+            if (isSeatData(r)) onSeatData(r);
+            const raw = arguments[0];
+            if (typeof raw === 'string' && raw.length > 1500 && jsonLog.length < 60) {
+                jsonLog.push(raw.length + ' симв. | ' + (Array.isArray(r) ? 'массив ' + r.length : 'объект: ' + Object.keys(r || {}).slice(0, 10).join(',')) + ' | ' + raw.slice(0, 90).replace(/\s+/g, ' '));
+            }
+        } catch (e) { /* не мешаем странице */ }
         return r;
     };
 
     // Подложка: самый большой SVG среди ответов страницы
     function checkText(t) {
-        if (typeof t !== 'string' || t.length < 3000) return;
-        if (/<svg[\s>]/i.test(t.slice(0, 2000)) && t.length > bestSvg.length) {
-            bestSvg = t;
+        if (typeof t !== 'string' || t.length < 1500) return;
+        if (/<svg[\s>]/i.test(t.slice(0, 2000))) {
+            if (!allSvgs.includes(t)) {
+                allSvgs.push(t);
+                allSvgs.sort((a, b) => b.length - a.length);
+                if (svgLog.length < 30) svgLog.push(t.length + ' симв. | ' + (t.match(/<(path|rect|circle|text|g)\b/g) || []).length + ' элементов | ' + t.slice(0, 120).replace(/\s+/g, ' '));
+            }
+            if (t.length > bestSvg.length) bestSvg = t;
             if (best && !sent) { if (timer) clearTimeout(timer); timer = setTimeout(flush, 600); }
         }
     }

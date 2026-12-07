@@ -179,6 +179,23 @@ function extractSeatsFromCode(code, maxCoord = 2000) {
     return unique;
 }
 
+// Подложка рисуется на сайте от левого верхнего угла холста, а места лежат в координатах холста.
+// Если у подложки viewBox начинается не с 0,0, сдвигаем её содержимое, а места и контуры не трогаем.
+function qNormalizeOrigin(doc) {
+    const svg = doc.documentElement;
+    const box = parseViewBox(svg.getAttribute('viewBox'));
+    if (!box || (box[0] === 0 && box[1] === 0)) return;
+    const g = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('id', 'Подложка');
+    g.setAttribute('transform', 'translate(' + (-box[0]) + ' ' + (-box[1]) + ')');
+    Array.from(svg.childNodes).forEach(n => {
+        if (n.nodeType === 1 && /^(defs|style|metadata|title|desc)$/i.test(n.tagName)) return;
+        g.appendChild(n);
+    });
+    svg.appendChild(g);
+    svg.setAttribute('viewBox', '0 0 ' + box[2] + ' ' + box[3]);
+}
+
 function qDedupe(seats) {
     const seen = new Set();
     return seats.filter(s => {
@@ -221,7 +238,7 @@ function processQ() {
         const r = seatR(cfgRadius > 0 ? cfgRadius : 6);
 
         // Места за пределами подложки: скорее всего подложка от других данных
-        let box = vb;
+        let box = vb ? [0, 0, vb[2], vb[3]] : null;
         if (!box) {
             const rt = (qSvgContent.match(/<svg[^>]*>/i) || [''])[0];
             const wm = rt.match(/\swidth\s*=\s*"([\d.]+)/i), hm = rt.match(/\sheight\s*=\s*"([\d.]+)/i);
@@ -234,6 +251,7 @@ function processQ() {
         if (!exact) addWarn('Формат кода нестандартный: места найдены приблизительно, проверьте ряды и номера');
 
         const svgDoc = parseSVG(qSvgContent);
+        qNormalizeOrigin(svgDoc);
         const svg = svgDoc.documentElement;
         const NS = 'http://www.w3.org/2000/svg';
         const grouped = exact; // группы по зонам: всегда, если код разобран точно

@@ -178,12 +178,10 @@ function svgCloneKeepPosition(el) {
 }
 
 
-// Очистка названия сектора/группы: остаются буквы, цифры, пробел и _ ; лишние знаки и двойные пробелы убираются
+// Очистка названия сектора/группы: остаются буквы, цифры и _ ; любые другие знаки и пробелы превращаются в один пробел между словами
 function cleanName(name, fallback) {
     const s = String(name == null ? '' : name)
-        .replace(/\s+/g, ' ')
-        .replace(/[^\p{L}\p{N} _]/gu, '')
-        .replace(/ {2,}/g, ' ')
+        .replace(/[^\p{L}\p{N}_]+/gu, ' ')
         .trim();
     return s || (fallback || '');
 }

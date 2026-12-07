@@ -93,6 +93,67 @@ function ocrEffectiveFill(el) {
     try { return (window.getComputedStyle(shape).fill || '').toLowerCase(); } catch (e) { return ''; }
 }
 
+// Светлый цвет заливки (белый и почти белый текст на цветных фигурах)
+function ocrIsLight(el) {
+    let v = '';
+    const m = (el.getAttribute('style') || '').match(/fill\s*:\s*([^;]+)/i);
+    if (m) v = m[1].trim().toLowerCase();
+    else if (el.getAttribute('fill')) v = el.getAttribute('fill').trim().toLowerCase();
+    else { try { v = (window.getComputedStyle(el).fill || '').toLowerCase(); } catch (e) { v = ''; } }
+    let r, g, b;
+    let mm = v.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+    if (mm) { r = +mm[1]; g = +mm[2]; b = +mm[3]; }
+    else if ((mm = v.match(/^#([0-9a-f]{3})$/))) { r = parseInt(mm[1][0] + mm[1][0], 16); g = parseInt(mm[1][1] + mm[1][1], 16); b = parseInt(mm[1][2] + mm[1][2], 16); }
+    else if ((mm = v.match(/^#([0-9a-f]{6})$/))) { r = parseInt(mm[1].slice(0, 2), 16); g = parseInt(mm[1].slice(2, 4), 16); b = parseInt(mm[1].slice(4, 6), 16); }
+    else if (v === 'white') { r = g = b = 255; }
+    else return false;
+    return r >= 232 && g >= 232 && b >= 232;
+}
+
+// Светлые контуры букв вне найденных групп (например, номера на цветных фигурах)
+function ocrCollectLightItems(excludeIdxs, startNumber) {
+    const doc = ocrParse(ocrSource);
+    const host = hiddenHost();
+    const live = document.importNode(doc.documentElement, true);
+    host.appendChild(live);
+    const groups = Array.from(live.querySelectorAll('g'));
+    const idxOf = new Map(groups.map((g, i) => [g, i]));
+    const excluded = new Set(excludeIdxs.map(i => groups[i]));
+    const vb = parseViewBox(live.getAttribute('viewBox')) || [0, 0, parseFloat(live.getAttribute('width')) || 0, parseFloat(live.getAttribute('height')) || 0];
+    const docW = vb[2] || Infinity, docH = vb[3] || Infinity;
+    const items = [];
+    try {
+        live.querySelectorAll('path').forEach(el => {
+            const parent = el.parentNode;
+            if (!parent || parent.tagName !== 'g') return;
+            for (let p = parent; p && p.nodeType === 1; p = p.parentNode) {
+                if (excluded.has(p) || /^(defs|clipPath|mask|symbol|pattern)$/i.test(p.tagName)) return;
+            }
+            if (!ocrIsLight(el)) return;
+            let bb = null;
+            try { bb = el.getBBox(); } catch (e) { bb = null; }
+            if (!bb || !(bb.width >= 2) || !(bb.height >= 2)) return;
+            const abs = svgAccumulatedMatrix(el);
+            const absBox = ocrBoxByMatrix(bb, abs);
+            if (absBox.width > docW * 0.08 || absBox.height > docH * 0.08) return;   // крупные белые фигуры не буквы
+            const own = svgParseTransform(el.getAttribute('transform') || '');
+            items.push({
+                id: 'item-' + (startNumber + items.length + 1),
+                groupIdx: idxOf.get(parent),
+                childIndex: Array.prototype.indexOf.call(parent.children, el),
+                bbox: absBox,
+                parentBox: ocrBoxByMatrix(bb, own),
+                exactAngle: Math.atan2(abs[1], abs[0]) * 180 / Math.PI,
+                ownAngle: Math.atan2(own[1], own[0]) * 180 / Math.PI,
+                light: true
+            });
+        });
+    } finally {
+        host.remove();
+    }
+    return items;
+}
+
 function ocrBoxByMatrix(b, m) {
     const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
         .map(p => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]);
@@ -155,7 +216,7 @@ function ocrCropSvg(item, scale) {
     const pad = small ? 5 : 12;
     item.pad = pad;
     const b = item.bbox;
-    const x = b.x - pad, y = b.y - pad, w = b.width + pad * 2, h = b.height + pad * 2;
+    const w = b.width + pad * 2, h = b.height + pad * 2;
 
     const doc = ocrCropDoc || ocrParse(ocrSource);
     const group = Array.from(doc.querySelectorAll('g'))[item.groupIdx];
@@ -169,9 +230,11 @@ function ocrCropSvg(item, scale) {
     };
     force(clone);
     const inner = new XMLSerializer().serializeToString(clone);
-    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + x + ' ' + y + ' ' + w + ' ' + h + '" width="' + Math.ceil(w * scale) +
-        '" height="' + Math.ceil(h * scale) + '"><rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="#ffffff"/>' +
-        '<g transform="matrix(' + parentM.join(' ') + ')">' + inner + '</g></svg>';
+    // Надпись сдвинута в начало картинки: одинаковые подписи в разных местах дают одинаковые картинки
+    const r6 = v => Math.round(v * 1e5) / 1e5;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + r6(w) + ' ' + r6(h) + '" width="' + Math.ceil(w * scale) +
+        '" height="' + Math.ceil(h * scale) + '"><rect x="0" y="0" width="' + r6(w) + '" height="' + r6(h) + '" fill="#ffffff"/>' +
+        '<g transform="translate(' + r6(pad - b.x) + ' ' + r6(pad - b.y) + ')"><g transform="matrix(' + parentM.map(r6).join(' ') + ')">' + inner + '</g></g></svg>';
 }
 
 function ocrSvgToImage(svg) {
@@ -421,18 +484,19 @@ async function ocrStart() {
         if (!ocrSource) throw new Error('Сначала загрузите SVG или возьмите результат конвертера');
         const doc = ocrParse(ocrSource);
         const groupIdxs = ocrFindGroups(doc);
-        if (!groupIdxs.length) {
-            const real = Array.from(doc.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).length;
-            throw new Error(real ? 'Текст в схеме уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры: нет групп с контурами букв. Если буквы лежат отдельными путями, сгруппируйте каждую подпись');
-        }
 
         ocrBusy = true;
         ocrProgress('Ищу надписи…');
         ocrSkipInfo = { real: 0, outline: 0, big: 0 };
         ocrItems = [];
         groupIdxs.forEach(gi => { ocrItems = ocrItems.concat(ocrCollectItems(gi, ocrItems.length)); });
-        if (!ocrItems.length) throw new Error('Не найдено подходящих надписей: все объекты групп оказались линиями, крупными фигурами или настоящим текстом');
-        if (ocrItems.length > 600) throw new Error('Слишком много отдельных контуров (' + ocrItems.length + '): похоже, буквы не собраны в подписи. Сгруппируйте буквы каждой подписи');
+        // Светлый текст вне групп (белые номера на цветных фигурах)
+        ocrItems = ocrItems.concat(ocrCollectLightItems(groupIdxs, ocrItems.length));
+        if (!ocrItems.length) {
+            const real = Array.from(doc.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).length;
+            throw new Error(real ? 'Текст в схеме уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры: нет групп с контурами букв и светлого текста. Если буквы лежат отдельными путями, сгруппируйте каждую подпись');
+        }
+        if (ocrItems.length > 5000) throw new Error('Слишком много объектов (' + ocrItems.length + '): распознавание займёт слишком много времени. Оставьте в файле только группу с подписями');
         ocrCropDoc = ocrParse(ocrSource);
         ocrGroups = Array.from(ocrCropDoc.querySelectorAll('g'));
 
