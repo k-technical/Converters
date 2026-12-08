@@ -57,6 +57,112 @@ function parseInti(quiet) {
     return true;
 }
 
+// Контуры столов из подложки. Связь с местами геометрическая: контур, внутри которого лежат места одного сектора,
+// переносится из подложки в группу этого сектора и получает имя Контур_1.
+// Берутся только самые внутренние контуры (панели и фоны с несколькими столами остаются в подложке).
+function intiExtractOutlines(inner, vb, list) {
+    const result = { inner: inner, bySector: new Map(), count: 0 };
+    if (!vb || !list.length) return result;
+    let doc;
+    try {
+        doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">' + inner + '</svg>', 'image/svg+xml');
+        if (doc.querySelector('parsererror')) return result;
+    } catch (e) { return result; }
+
+    const SEL = 'circle,ellipse,rect,path,polygon';
+    const host = hiddenHost();
+    const live = document.importNode(doc.documentElement, true);
+    host.appendChild(live);
+    try {
+        const sx = vb[0], sy = vb[1], W = vb[2], H = vb[3];
+        const pts = list.map(s => ({ x: s[3] + sx, y: s[4] + sy, sec: String(s[5]) }));
+        const liveEls = Array.from(live.querySelectorAll(SEL));
+        const origEls = Array.from(doc.querySelectorAll(SEL));
+        const cands = [];
+        liveEls.forEach((el, i) => {
+            for (let p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) {
+                if (/^(defs|clipPath|mask|symbol|pattern)$/i.test(p.tagName)) return;
+            }
+            let bb = null;
+            try { bb = el.getBBox(); } catch (e) { return; }
+            if (!bb || !(bb.width >= 8) || !(bb.height >= 8)) return;
+            const abs = svgAccumulatedMatrix(el);
+            const b = ocrBoxByMatrixSafe(bb, abs);
+            if (b.width > W * 0.6 || b.height > H * 0.6) return;   // фон и большие панели
+            let cs = null;
+            try { cs = window.getComputedStyle(el); } catch (e) { cs = null; }
+            const stroke = cs ? cs.stroke : '', fill = cs ? cs.fill : '';
+            if (!((stroke && stroke !== 'none') || fill === 'none')) return;   // контур: есть обводка или нет заливки
+            cands.push({ i, b, round: /^(circle|ellipse)$/i.test(el.tagName), abs, inside: [] });
+        });
+        // Сетка мест: для каждого контура проверяем только ближайшие ячейки (быстро и на больших схемах)
+        const CELL = Math.max(20, Math.min(W, H) / 40);
+        const grid = new Map();
+        pts.forEach((p, k) => {
+            const key = Math.floor(p.x / CELL) + ',' + Math.floor(p.y / CELL);
+            if (!grid.has(key)) grid.set(key, []);
+            grid.get(key).push(k);
+        });
+        // Какие места лежат внутри каждого контура
+        cands.forEach(c => {
+            const cx = c.b.x + c.b.width / 2, cy = c.b.y + c.b.height / 2, rx = c.b.width / 2, ry = c.b.height / 2;
+            for (let gx = Math.floor(c.b.x / CELL); gx <= Math.floor((c.b.x + c.b.width) / CELL); gx++) {
+                for (let gy = Math.floor(c.b.y / CELL); gy <= Math.floor((c.b.y + c.b.height) / CELL); gy++) {
+                    const cell = grid.get(gx + ',' + gy);
+                    if (!cell) continue;
+                    cell.forEach(k => {
+                        const p = pts[k];
+                        if (p.x < c.b.x || p.x > c.b.x + c.b.width || p.y < c.b.y || p.y > c.b.y + c.b.height) return;
+                        if (c.round && Math.pow((p.x - cx) / rx, 2) + Math.pow((p.y - cy) / ry, 2) > 1) return;
+                        c.inside.push(k);
+                    });
+                }
+            }
+        });
+        const withSeats = cands.filter(c => c.inside.length);
+        const inner2 = (a, b) => b.b.x >= a.b.x - 0.5 && b.b.y >= a.b.y - 0.5 && b.b.x + b.b.width <= a.b.x + a.b.width + 0.5 && b.b.y + b.b.height <= a.b.y + a.b.height + 0.5;
+        const moved = [];
+        withSeats.forEach(a => {
+            // не самый внутренний: внутри него есть другой контур с местами
+            const hasInner = withSeats.some(b => b !== a && b.b.width * b.b.height < a.b.width * a.b.height && inner2(a, b));
+            if (hasInner) return;
+            const secs = new Set(a.inside.map(k => pts[k].sec));
+            if (secs.size !== 1) return;   // места разных секторов: контур остаётся в подложке
+            moved.push({ cand: a, sec: Array.from(secs)[0] });
+        });
+        moved.forEach(m => {
+            const orig = origEls[m.cand.i];
+            if (!orig || !orig.parentNode) return;
+            const clone = orig.cloneNode(true);
+            const mtx = svgMul([1, 0, 0, 1, -sx, -sy], m.cand.abs);   // в координаты холста
+            clone.setAttribute('transform', 'matrix(' + mtx.map(v => Math.round(v * 1e6) / 1e6).join(' ') + ')');
+            clone.setAttribute('id', 'Контур_1');
+            const klass = [];
+            for (let p = orig.parentNode; p && p.nodeType === 1 && p !== doc.documentElement; p = p.parentNode) {
+                const c = p.getAttribute && p.getAttribute('class');
+                if (c) klass.unshift(c);
+            }
+            if (klass.length) clone.setAttribute('class', ((clone.getAttribute('class') || '') + ' ' + klass.join(' ')).trim());
+            if (!result.bySector.has(m.sec)) result.bySector.set(m.sec, []);
+            result.bySector.get(m.sec).push(new XMLSerializer().serializeToString(clone));
+            orig.parentNode.removeChild(orig);
+            result.count++;
+        });
+        result.inner = Array.from(doc.documentElement.childNodes).map(n => new XMLSerializer().serializeToString(n)).join('');
+    } finally {
+        host.remove();
+    }
+    return result;
+}
+
+// bbox элемента в координатах подложки с учётом накопленной матрицы
+function ocrBoxByMatrixSafe(b, m) {
+    const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]]
+        .map(p => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]);
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}
+
 // Дополнительный слой подложки: приводим к размеру основной
 function intiLayer(text, baseBox, number) {
     const m = text.match(/<svg[^>]*>/i);
@@ -100,15 +206,20 @@ function processInti() {
             return `<circle id="${esc(id)}" cx="${s[3]}" cy="${s[4]}" r="${r}" fill="${c}"/>`;
         };
 
+        // Контуры столов из подложки переносим в группы своих секторов
+        const outl = intiSub ? intiExtractOutlines(intiSub.inner, intiSub.vb, list) : { inner: '', bySector: new Map(), count: 0 };
+
         let body;
         if (document.getElementById('inti-grp').checked) {
             const g = {};
             list.forEach(s => (g[s[5]] = g[s[5]] || []).push(s));
-            body = Object.keys(g).map(k => `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${g[k].map(circle).join('\n')}\n</g>`).join('\n');
+            body = Object.keys(g).map(k => `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${(outl.bySector.get(String(k)) || []).join('\n')}${outl.bySector.has(String(k)) ? '\n' : ''}${g[k].map(circle).join('\n')}\n</g>`).join('\n');
         } else {
             body = list.map(circle).join('\n');
+            const all = Array.from(outl.bySector.values()).flat();
+            if (all.length) body = '<g id="Контуры">\n' + all.join('\n') + '\n</g>\n' + body;
         }
-        let back = intiSub ? `<g id="Подложка"${subShift}>${intiSub.inner}</g>\n` : '';
+        let back = intiSub ? `<g id="Подложка"${subShift}>${outl.count ? outl.inner : intiSub.inner}</g>\n` : '';
         intiExtra.forEach((t, k) => { back += intiLayer(t, intiSub ? intiSub.vb : null, k + 2); });
         let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0} ${y0} ${w} ${h}">\n${back}<g id="Места">\n${body}\n</g>\n</svg>`;
 
@@ -117,7 +228,7 @@ function processInti() {
         if (parsed.querySelector('parsererror')) {
             addWarn('Масштаб места 12 px не применён: подложка не читается как SVG');
         } else {
-            const seatEls = Array.from(parsed.querySelectorAll('g[id="Места"] circle'));
+            const seatEls = Array.from(parsed.querySelectorAll('g[id="Места"] circle')).filter(c => c.getAttribute('id') !== 'Контур_1');
             if (seatEls.length) applySeatScale(parsed, seatEls);
             svg = new XMLSerializer().serializeToString(parsed);
         }
