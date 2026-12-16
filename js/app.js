@@ -117,7 +117,7 @@ function sanitizeForPreview(svg) {
 
 // Показ превью
 function showPreview(svgContent) {
-    svgContent = groupTextsToLetters(svgContent);   // все <text> -> группа Буквы_1
+    svgContent = finalizeSvg(svgContent);   // тексты -> Буквы_1, лишние названия убраны
     const container = document.getElementById('previewContainer');
     container.innerHTML = sanitizeForPreview(svgContent);
     currentSvgResult = svgContent;
