@@ -233,3 +233,74 @@ function applySeatScale(doc, seatElements) {
 
     return 'Размер места ' + seatNum(size) + ', коэффициент ' + seatNum(k) + ', итоговое место ' + seatNum(size * k * SEAT_PERCENT / 100) + ' px';
 }
+
+
+// ---- Все текстовые элементы собираются в одну группу «Буквы_1» ----
+// Положение сохраняется (накопленная matrix), унаследованные от групп свойства текста копируются на сам <text>.
+const LETTERS_GROUP_ID = 'Буквы_1';
+
+function groupTextsToLetters(svgString) {
+    try {
+        const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+        if (doc.querySelector('parsererror')) return svgString;
+        const root = doc.documentElement;
+        if (!root || root.localName !== 'svg') return svgString;
+
+        const NO_RENDER = /^(defs|clipPath|mask|symbol|pattern|marker|title|desc|metadata)$/i;
+        const INHERIT = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity',
+            'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing', 'text-anchor',
+            'dominant-baseline', 'text-decoration', 'visibility'];
+
+        const styleProp = (el, prop) => {
+            const m = (el.getAttribute('style') || '').match(new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*([^;]+)'));
+            return m ? m[1].trim() : null;
+        };
+        const ownProp = (el, prop) => el.hasAttribute(prop) ? el.getAttribute(prop) : styleProp(el, prop);
+
+        // Существующая группа Буквы_1 (например, из Red-K) используется повторно, если у неё нет своего transform
+        let letters = Array.from(root.getElementsByTagName('g'))
+            .find(g => g.getAttribute('id') === LETTERS_GROUP_ID && !g.getAttribute('transform')) || null;
+
+        const texts = Array.from(root.getElementsByTagName('text')).filter(t => {
+            if (letters && letters.contains(t)) return false;
+            if (t.getElementsByTagName('textPath').length) return false;   // текст по контуру оставляем на месте
+            for (let p = t.parentNode; p && p.nodeType === 1; p = p.parentNode) {
+                if (NO_RENDER.test(p.localName)) return false;
+                if (p !== root && (ownProp(p, 'display') || '').trim() === 'none') return false;
+            }
+            return true;
+        });
+        if (!texts.length) return svgString;
+
+        if (!letters) {
+            letters = doc.createElementNS(root.namespaceURI, 'g');
+            letters.setAttribute('id', LETTERS_GROUP_ID);
+            root.appendChild(letters);
+        }
+
+        texts.forEach(t => {
+            const clone = svgCloneKeepPosition(t);          // transform + классы предков
+            let opacity = 1;
+            for (let p = t.parentNode; p && p.nodeType === 1 && p !== root; p = p.parentNode) {
+                INHERIT.forEach(prop => {
+                    if (ownProp(clone, prop) !== null) return;
+                    const v = ownProp(p, prop);
+                    if (v !== null && v !== '') clone.setAttribute(prop, v);
+                });
+                const o = parseFloat(ownProp(p, 'opacity'));
+                if (!isNaN(o)) opacity *= o;
+            }
+            if (opacity !== 1) {
+                const own = parseFloat(ownProp(clone, 'opacity'));
+                clone.setAttribute('opacity', String(Math.round(opacity * (isNaN(own) ? 1 : own) * 1000) / 1000));
+            }
+            letters.appendChild(clone);
+            t.parentNode.removeChild(t);
+        });
+
+        return new XMLSerializer().serializeToString(root);
+    } catch (e) {
+        console.warn('groupTextsToLetters:', e);
+        return svgString;
+    }
+}

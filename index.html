@@ -19,7 +19,6 @@
             <button class="tab" data-tab="ocr">OCR</button>
             <button class="tab" data-tab="manual">Manual</button>
             <button class="tab" data-tab="afisha">Afisha</button>
-            <button class="tab" data-tab="afilist">Afi-List</button>
             <button class="tab" data-tab="epol">E-Pol</button>
         </div>
 
@@ -38,7 +37,7 @@
                         </div>
                     </div>
                     <div class="hint" id="auto-detected"></div>
-                    <div class="hint">Работает для: Ya, T-cloud, Q-ti, T-Land, Red-K, Rad-o, Inti-IF</div>
+                    <div class="hint">Работает для: Ya, T-cloud, Q-ti, T-Land, Red-K, Rad-o, Inti-IF, Afi-List</div>
                     <button class="btn" id="auto-download" style="display:none;" onclick="autoDownload()">Скачать SVG</button>
                     <button class="btn" onclick="autoClear()">Очистить</button>
                 </div>
@@ -47,7 +46,7 @@
                 <div class="tab-panel" id="panel-manual" style="display:none;">
                     <div class="input-group">
                         <label>Конвертер:</label>
-                        <select id="manual-select" onchange="manualSelect(this.value)"><option value="ya">Ya</option><option value="tcloud">T-cloud</option><option value="q">Q-ti</option><option value="tland">T-Land</option><option value="redk">Red-K</option><option value="rado">Rad-o</option><option value="inti">Inti-IF</option></select>
+                        <select id="manual-select" onchange="manualSelect(this.value)"><option value="ya">Ya</option><option value="tcloud">T-cloud</option><option value="q">Q-ti</option><option value="tland">T-Land</option><option value="redk">Red-K</option><option value="rado">Rad-o</option><option value="inti">Inti-IF</option><option value="afilist">Afi-List</option></select>
                     </div>
                     <!-- Панель Ya -->
                 <div class="tab-panel" id="panel-ya" style="display:none;">
@@ -183,6 +182,27 @@
                     <button class="btn" onclick="clearInti()">Очистить</button>
                 </div>
 
+
+
+                <!-- Панель Afi-List -->
+                <div class="tab-panel" id="panel-afilist" style="display:none;">
+                    <div class="input-group">
+                        <label>JSON (places, decors):</label>
+                        <textarea id="afilist-json" placeholder='{"places":[...],"decors":[...]}'></textarea>
+                    </div>
+                    <div class="input-group">
+                        <label>Или загрузите файл (любой формат):</label>
+                        <div class="file-upload" id="afilist-dropzone">
+                            <p>Перетащите файл сюда</p>
+                            <small>или нажмите для выбора</small>
+                        </div>
+                        <input type="file" id="afilist-file" style="display:none;">
+                        <div id="afilist-file-name" style="display:none; padding: 8px; color: #3fb950; font-size: 13px;"></div>
+                    </div>
+                    <button class="btn primary" onclick="processAfilist()">Конвертировать</button>
+                    <button class="btn" id="afilist-download" style="display:none;" onclick="downloadAfilist()">Скачать SVG</button>
+                    <button class="btn" onclick="clearAfilist()">Очистить</button>
+                </div>
                 
                 </div>
 
@@ -218,26 +238,6 @@
                     <button class="btn primary" onclick="processAfisha()">Конвертировать</button>
                     <button class="btn" id="afisha-download" style="display:none;" onclick="downloadAfisha()">Скачать SVG</button>
                     <button class="btn" onclick="clearAfisha()">Очистить</button>
-                </div>
-
-                <!-- Панель Afi-List -->
-                <div class="tab-panel" id="panel-afilist" style="display:none;">
-                    <div class="input-group">
-                        <label>JSON (places, decors):</label>
-                        <textarea id="afilist-json" placeholder='{"places":[...],"decors":[...]}'></textarea>
-                    </div>
-                    <div class="input-group">
-                        <label>Или загрузите файл (любой формат):</label>
-                        <div class="file-upload" id="afilist-dropzone">
-                            <p>Перетащите файл сюда</p>
-                            <small>или нажмите для выбора</small>
-                        </div>
-                        <input type="file" id="afilist-file" style="display:none;">
-                        <div id="afilist-file-name" style="display:none; padding: 8px; color: #3fb950; font-size: 13px;"></div>
-                    </div>
-                    <button class="btn primary" onclick="processAfilist()">Конвертировать</button>
-                    <button class="btn" id="afilist-download" style="display:none;" onclick="downloadAfilist()">Скачать SVG</button>
-                    <button class="btn" onclick="clearAfilist()">Очистить</button>
                 </div>
 
                 <!-- Панель E-Pol -->

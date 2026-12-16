@@ -12,7 +12,7 @@ function initApp() {
 
 // Переключение табов
 // Ручная загрузка файлов: один из конвертеров выбирается в списке
-const MANUAL_PANELS = ['ya', 'tcloud', 'q', 'tland', 'redk', 'rado', 'inti'];
+const MANUAL_PANELS = ['ya', 'tcloud', 'q', 'tland', 'redk', 'rado', 'inti', 'afilist'];
 
 function manualShow(name) {
     MANUAL_PANELS.forEach(n => {
@@ -117,6 +117,7 @@ function sanitizeForPreview(svg) {
 
 // Показ превью
 function showPreview(svgContent) {
+    svgContent = groupTextsToLetters(svgContent);   // все <text> -> группа Буквы_1
     const container = document.getElementById('previewContainer');
     container.innerHTML = sanitizeForPreview(svgContent);
     currentSvgResult = svgContent;

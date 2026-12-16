@@ -20,6 +20,18 @@ function readAfilistFile(file) {
     reader.readAsText(file);
 }
 
+function afilistApplyBundle(d) {
+    if (!d || typeof d.json !== 'string') { setStatus('Неверный формат данных от помощника', true); return; }
+    document.getElementById('afilist-json').value = d.json;
+    const dz = document.getElementById('afilist-dropzone');
+    dz.classList.add('active');
+    dz.querySelector('p').textContent = 'Данные загружены';
+    const name = document.getElementById('afilist-file-name');
+    name.textContent = '✓ Загружено: со страницы';
+    name.style.display = 'block';
+    processAfilist();
+}
+
 function afilistRectCenter(rect) {
     const p = rect.params || {};
     return {

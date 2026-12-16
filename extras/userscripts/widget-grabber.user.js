@@ -10,12 +10,14 @@
 // @match        https://*.redkassa.ru/*
 // @match        https://*.mosflot.ru/*
 // @match        https://radario.ru/*
+// @match        https://afisha.ru/*
 // @match        https://*.radario.ru/*
 // @run-at       document-start
 // @grant        GM.xmlHttpRequest
 // @grant        GM_xmlhttpRequest
 // @connect      cdn.qtickets.tech
 // ==/UserScript==
+// Afi-List: домен в @match выше указан предположительно, проверьте его и поправьте.
 // Если данные загружаются во вложенном окне другого домена, добавьте для него отдельную строку @match.
 (function () {
     const VERSION = '12';
@@ -297,6 +299,8 @@
             const t = await load(x);
             // JSON со схемой, где места описаны блоками (descriptor.entities)
             if (/"descriptor"\s*:\s*\{/.test(t) && /"entities"\s*:/.test(t)) { send({ type: 'rado-json', json: t }); return true; }
+            // JSON со схемой Afi-List: массив places (coord_x, coord_y) и/или decors
+            if (/"places"\s*:\s*\[/.test(t) && /"coord_x"/.test(t)) { send({ type: 'afilist-json', json: t }); return true; }
             const p = check(t, x);
             if (p) { send(p); return true; }
         }
