@@ -304,3 +304,90 @@ function groupTextsToLetters(svgString) {
         return svgString;
     }
 }
+
+
+// ---- Оставляем имена только там, где они нужны: места (Ряд_…), названия секторов, Контур_N, Буквы_1 ----
+// Всё остальное (scene, Layer_1, Места, Подложка, data-*, служебные классы, title/desc, метки редакторов) убирается.
+// Не трогаем то, без чего ломается отрисовка: id, на которые есть ссылки (url(#…), href="#…", #id в <style>),
+// и классы, которые используются в <style>.
+const SERVICE_GROUP_NAMES = /^(Места|Контуры|Объекты|Подписи|Подложка.*|Прочие_контуры|seats|seats-overlay|tables-from-json|scene)$/i;
+
+function stripExtraNames(svgString) {
+    try {
+        const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+        if (doc.querySelector('parsererror')) return svgString;
+        const root = doc.documentElement;
+        if (!root || root.localName !== 'svg') return svgString;
+
+        const isSeat = id => /^Ряд_/.test(id);
+        const isKeepFixed = id => /^Контур_\d+$/.test(id) || id === LETTERS_GROUP_ID;
+
+        // 1. Что используется по ссылке или в CSS
+        const refIds = new Set();
+        const cssClasses = new Set();
+        const addUrlRefs = v => { const re = /url\(\s*['"]?#([^)'"\s]+)/g; let m; while ((m = re.exec(v)) !== null) refIds.add(m[1]); };
+        Array.from(root.getElementsByTagName('style')).forEach(st => {
+            const css = st.textContent || '';
+            addUrlRefs(css);
+            let m;
+            const idRe = /#([A-Za-z_][\w-]*)/g;
+            while ((m = idRe.exec(css)) !== null) refIds.add(m[1]);
+            const clRe = /\.(-?[_a-zA-Z][\w-]*)/g;
+            while ((m = clRe.exec(css)) !== null) cssClasses.add(m[1]);
+        });
+        const all = [root].concat(Array.from(root.getElementsByTagName('*')));
+        all.forEach(el => {
+            Array.from(el.attributes).forEach(at => {
+                addUrlRefs(at.value);
+                if (/(^|:)href$/.test(at.name) && at.value.charAt(0) === '#') refIds.add(at.value.slice(1));
+            });
+        });
+
+        // 2. Названия секторов: ближайшая группа с id над местом или контуром (если это не служебное имя)
+        const sectorGroups = new Set();
+        all.forEach(el => {
+            const id = el.getAttribute('id') || '';
+            if (!(isSeat(id) || /^Контур_\d+$/.test(id))) return;
+            for (let p = el.parentNode; p && p.nodeType === 1 && p !== root; p = p.parentNode) {
+                if (p.localName === 'g' && p.getAttribute('id')) {
+                    if (!SERVICE_GROUP_NAMES.test(p.getAttribute('id'))) sectorGroups.add(p);
+                    break;
+                }
+            }
+        });
+
+        // 3. Чистка
+        all.forEach(el => {
+            const id = el.getAttribute('id');
+            if (id !== null) {
+                const keep = isSeat(id) || isKeepFixed(id) || sectorGroups.has(el) || refIds.has(id);
+                if (!keep) el.removeAttribute('id');
+            }
+            const cls = el.getAttribute('class');
+            if (cls !== null) {
+                const left = cls.split(/\s+/).filter(c => c && cssClasses.has(c));
+                if (left.length) el.setAttribute('class', left.join(' ')); else el.removeAttribute('class');
+            }
+            Array.from(el.attributes).forEach(at => {
+                if (/^data-/i.test(at.name) || /^(inkscape|sodipodi|serif|sketch):/i.test(at.name) ||
+                    at.name === 'aria-label' || at.name === 'xml:id') el.removeAttribute(at.name);
+            });
+        });
+        Array.from(root.getElementsByTagName('*')).forEach(el => {
+            if (/^(title|desc|metadata)$/i.test(el.localName)) el.parentNode.removeChild(el);
+        });
+        Array.from(root.attributes).forEach(at => {   // объявления пространств имён редакторов
+            if (/^xmlns:(inkscape|sodipodi|serif|sketch)$/i.test(at.name)) root.removeAttribute(at.name);
+        });
+
+        return new XMLSerializer().serializeToString(root);
+    } catch (e) {
+        console.warn('stripExtraNames:', e);
+        return svgString;
+    }
+}
+
+// Итоговая обработка любого результата: тексты в Буквы_1, лишние названия убраны
+function finalizeSvg(svgString) {
+    return stripExtraNames(groupTextsToLetters(svgString));
+}
