@@ -612,7 +612,7 @@ function ocrBuildResult(opts) {
         else el.parentNode.replaceChild(t, el);
         replaced++;
     });
-    return { svg: groupTextsToLetters(new XMLSerializer().serializeToString(doc)), replaced: replaced };
+    return { svg: finalizeSvg(new XMLSerializer().serializeToString(doc)), replaced: replaced };
 }
 
 function ocrDownload() {
