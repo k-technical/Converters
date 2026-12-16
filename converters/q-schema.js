@@ -255,7 +255,8 @@ function processQ() {
         const svg = svgDoc.documentElement;
         const NS = 'http://www.w3.org/2000/svg';
         const grouped = exact; // группы по зонам: всегда, если код разобран точно
-        const existingIds = new Set(Array.from(svgDoc.querySelectorAll('[id]')).map(e => e.getAttribute('id')));
+        // id подложки всё равно будут убраны, поэтому с ними названия секторов не сравниваем (суффиксы не нужны)
+        const existingIds = new Set();
 
         const makeCircle = (seat) => {
             const circle = document.createElementNS(NS, 'circle');
