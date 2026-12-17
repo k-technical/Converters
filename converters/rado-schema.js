@@ -125,11 +125,14 @@ function buildRadoSVG(data) {
     const host = hiddenHost();
     host.appendChild(svg);
 
+    // Тексты, которые уже есть отдельными textBlock (чтобы не дублировать их подписью входа)
+    const labelTexts = new Set((data.entities || []).filter(e => e.type === 'textBlock' && e.text).map(e => String(e.text).trim()));
+
     if (data.entities) {
         data.entities.forEach(entity => {
             switch (entity.type) {
                 case 'entranceBlock':
-                    drawRadoEntranceBlock(svg, entity, ns);
+                    drawRadoEntranceBlock(svg, entity, ns, labelTexts);
                     break;
                 case 'pathBlock':
                     drawRadoPathBlock(svg, entity, ns);
@@ -165,7 +168,7 @@ function buildRadoSVG(data) {
     return result;
 }
 
-function drawRadoEntranceBlock(parent, entity, ns) {
+function drawRadoEntranceBlock(parent, entity, ns, labelTexts) {
     try {
         const group = document.createElementNS(ns, 'g');
         group.setAttribute('id', sectorTitle(entity.name, 'entrance-' + entity.id));
@@ -180,7 +183,8 @@ function drawRadoEntranceBlock(parent, entity, ns) {
         
         group.appendChild(path);
         
-        if (entity.name) {
+        // Если такая же подпись уже есть отдельным textBlock, второй раз её не рисуем
+        if (entity.name && !(labelTexts && labelTexts.has(String(entity.name).trim()))) {
             const text = document.createElementNS(ns, 'text');
             text.textContent = entity.name;
             text.setAttribute('fill', '#333');
@@ -190,7 +194,7 @@ function drawRadoEntranceBlock(parent, entity, ns) {
             
             try {
                 const bbox = path.getBBox ? path.getBBox() : { x: 0, y: 0, width: 200, height: 50 };
-                text.setAttribute('x', String(bbox.x + bbox.width / 2 - (entity.name.length * 6)));
+                text.setAttribute('x', String(bbox.x + bbox.width / 2));
                 text.setAttribute('y', String(bbox.y + bbox.height / 2 + 8));
                 text.setAttribute('text-anchor', 'middle');
             } catch(e) {
@@ -219,10 +223,10 @@ function drawRadoPathBlock(parent, entity, ns) {
         if (entity.stroke?.linejoin) {
             path.setAttribute('stroke-linejoin', entity.stroke.linejoin);
         }
-        if (entity.fill?.opacity !== undefined) {
+        if (entity.fill?.opacity != null) {
             path.setAttribute('fill-opacity', String(entity.fill.opacity));
         }
-        if (entity.stroke?.opacity !== undefined) {
+        if (entity.stroke?.opacity != null) {
             path.setAttribute('stroke-opacity', String(entity.stroke.opacity));
         }
         
@@ -268,8 +272,9 @@ function drawRadoRowBlock(parent, entity, ns) {
                             const pos = seat.position || { x: 0, y: 0 };
                             const seatId = seat._originalName || seat.name || String(rowNumber);
                             const circle = document.createElementNS(ns, 'circle');
-                            circle.setAttribute('cx', String(pos.x || 0));
-                            circle.setAttribute('cy', String(pos.y || 0));
+                            // position в схеме - левый верхний угол клетки места (как и в сетке ниже), центр на seatSize правее и ниже
+                            circle.setAttribute('cx', String((pos.x || 0) + seatSize));
+                            circle.setAttribute('cy', String((pos.y || 0) + seatSize));
                             circle.setAttribute('r', String(seatR(seatSize)));
                             circle.setAttribute('fill', 'none');
                             circle.setAttribute('stroke', '#AEAEAE');
@@ -317,20 +322,35 @@ function drawRadoRowBlock(parent, entity, ns) {
     }
 }
 
+// fontSize приходит строкой вида "19.12px": берём число и добавляем px один раз
+function radoFontPx(v, def) {
+    const n = parseFloat(v);
+    return (isFinite(n) && n > 0) ? n : def;
+}
+
+// y в textBlock - не базовая линия текста, а верх блока с отступом (по схеме Radario подписи иначе уезжают вверх на ~12).
+// Смещение подобрано по реальной схеме: базовая линия = y + 10 + 0.15 x размер шрифта. Для точной формулы нужны поля блока из schema.json.
+function radoTextBaselineShift(fontPx) {
+    return 10 + 0.15 * fontPx;
+}
+
 function drawRadoTextBlock(parent, entity, ns) {
     try {
+        const x = entity.x || 0, y = entity.y || 0;
+        const fontPx = radoFontPx(entity.fontSize, 16);
         const text = document.createElementNS(ns, 'text');
         text.textContent = entity.text || '';
-        text.setAttribute('x', String(entity.x || 0));
-        text.setAttribute('y', String(entity.y || 0));
+        text.setAttribute('x', String(x));
+        text.setAttribute('y', String(y + radoTextBaselineShift(fontPx)));
         text.setAttribute('fill', entity.color || '#666');
-        text.setAttribute('font-size', String(entity.fontSize || 16) + 'px');
+        text.setAttribute('font-size', fontPx + 'px');
         text.setAttribute('font-family', 'Arial, sans-serif');
         if (entity.fontWeight) {
             text.setAttribute('font-weight', entity.fontWeight);
         }
         if (entity.rotation) {
-            text.setAttribute('transform', 'rotate(' + entity.rotation + ', ' + (entity.x || 0) + ', ' + (entity.y || 0) + ')');
+            // поворот вокруг точки блока (x, y), смещение по вертикали применяется внутри повёрнутого блока
+            text.setAttribute('transform', 'rotate(' + entity.rotation + ', ' + x + ', ' + y + ')');
         }
         
         parent.appendChild(text);
