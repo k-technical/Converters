@@ -5,12 +5,13 @@
 // @match        https://ticketscloud.com/*
 // @match        https://qtickets.ru/*
 // @match        https://*.qtickets.ru/*
-// @match        https://www.ticketland.ru/*
+// @match        https://ticketland.ru/*
+// @match        https://*.ticketland.ru/*
 // @match        https://redkassa.ru/*
 // @match        https://*.redkassa.ru/*
 // @match        https://*.mosflot.ru/*
 // @match        https://radario.ru/*
-// @match        https://afisha.ru/*
+// @match        https://*.afi-list.ru/*
 // @match        https://*.radario.ru/*
 // @run-at       document-start
 // @grant        GM.xmlHttpRequest
@@ -20,7 +21,7 @@
 // Afi-List: домен в @match выше указан предположительно, проверьте его и поправьте.
 // Если данные загружаются во вложенном окне другого домена, добавьте для него отдельную строку @match.
 (function () {
-    const VERSION = '12';
+    const VERSION = '13';
     const IS_TOP = window.top === window.self;
     const RE_PUBLIC = /PUBLIC-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
     const cache = new Map();   // url -> текст (каждый файл запрашиваем один раз)
