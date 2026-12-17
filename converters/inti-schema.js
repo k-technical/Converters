@@ -57,6 +57,87 @@ function parseInti(quiet) {
     return true;
 }
 
+// Выбор контуров по геометрии (без DOM, поэтому легко проверяется).
+// cands: [{b:{x,y,width,height}, round, inside:[индексы мест внутри]}], pts: [{x,y,sec}]
+// Возвращает [{cand, sec, kind}], kind = 'around' | 'inside'.
+// Проход 1 ("вокруг"): контур стола, внутри которого мест нет, а места стоят вокруг него со всех сторон.
+//   Каждое место закрепляется за ближайшим таким контуром, поэтому диваны, охватывающие места, контурами не считаются.
+// Проход 2 ("внутри"): прежнее правило - самый внутренний контур, внутри которого места одного сектора,
+//   но только если его места ещё не закреплены за столом из прохода 1.
+function intiPickOutlines(cands, pts) {
+    const moved = [];
+    if (!cands.length || !pts.length) return moved;
+
+    // Типичное расстояние до соседнего места (по выборке, чтобы не считать все пары)
+    const step = Math.max(1, Math.floor(pts.length / 300));
+    const nns = [];
+    for (let i = 0; i < pts.length; i += step) {
+        let best = Infinity;
+        for (let j = 0; j < pts.length; j++) {
+            if (j === i) continue;
+            const d = Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y);
+            if (d > 0 && d < best) best = d;
+        }
+        if (isFinite(best)) nns.push(best);
+    }
+    nns.sort((a, b) => a - b);
+    const nn = nns.length ? nns[Math.floor(nns.length / 2)] : 30;
+    const gap = Math.max(10, nn);   // насколько далеко от контура стола могут стоять его места
+
+    const claimed = new Uint8Array(pts.length);
+    const dist = (c, p) => {
+        const b = c.b;
+        if (c.round) return Math.max(0, Math.hypot(p.x - (b.x + b.width / 2), p.y - (b.y + b.height / 2)) - (b.width + b.height) / 4);
+        const dx = Math.max(b.x - p.x, 0, p.x - (b.x + b.width)), dy = Math.max(b.y - p.y, 0, p.y - (b.y + b.height));
+        return Math.hypot(dx, dy);
+    };
+
+    // Проход 1
+    const ring = cands.filter(c => !c.inside.length &&
+        Math.max(c.b.width, c.b.height) <= 5 * Math.min(c.b.width, c.b.height));
+    const best = new Array(pts.length).fill(null);   // для каждого места: [расстояние, контур]
+    ring.forEach((c, ci) => {
+        pts.forEach((p, k) => {
+            if (p.x < c.b.x - gap || p.x > c.b.x + c.b.width + gap || p.y < c.b.y - gap || p.y > c.b.y + c.b.height + gap) return;
+            const d = dist(c, p);
+            if (d <= gap && (!best[k] || d < best[k][0])) best[k] = [d, ci];
+        });
+    });
+    const owned = ring.map(() => []);
+    best.forEach((v, k) => { if (v) owned[v[1]].push(k); });
+    ring.forEach((c, ci) => {
+        const ks = owned[ci];
+        if (ks.length < 2) return;
+        // места должны стоять вокруг контура, а не с одной стороны (скамья, сцена): наибольший пропуск по углу < 250 градусов
+        const cx = c.b.x + c.b.width / 2, cy = c.b.y + c.b.height / 2;
+        const ang = ks.map(k => Math.atan2(pts[k].y - cy, pts[k].x - cx)).sort((a, b) => a - b);
+        let maxGap = 2 * Math.PI - (ang[ang.length - 1] - ang[0]);
+        for (let i = 1; i < ang.length; i++) maxGap = Math.max(maxGap, ang[i] - ang[i - 1]);
+        if (maxGap > 250 * Math.PI / 180) return;
+        // сектор: преобладающий среди закреплённых мест
+        const cnt = new Map();
+        ks.forEach(k => cnt.set(pts[k].sec, (cnt.get(pts[k].sec) || 0) + 1));
+        const top = Array.from(cnt.entries()).sort((a, b) => b[1] - a[1])[0];
+        if (top[1] / ks.length < 0.6) return;
+        ks.forEach(k => { claimed[k] = 1; });
+        c.used = true;
+        moved.push({ cand: c, sec: top[0], kind: 'around' });
+    });
+
+    // Проход 2
+    const free = cands.filter(c => !c.used && c.inside.length && c.inside.every(k => !claimed[k]));
+    const inner2 = (a, b) => b.b.x >= a.b.x - 0.5 && b.b.y >= a.b.y - 0.5 && b.b.x + b.b.width <= a.b.x + a.b.width + 0.5 && b.b.y + b.b.height <= a.b.y + a.b.height + 0.5;
+    free.forEach(a => {
+        // не самый внутренний: внутри него есть другой контур с местами
+        const hasInner = free.some(b => b !== a && b.b.width * b.b.height < a.b.width * a.b.height && inner2(a, b));
+        if (hasInner) return;
+        const secs = new Set(a.inside.map(k => pts[k].sec));
+        if (secs.size !== 1) return;   // места разных секторов: контур остаётся в подложке
+        moved.push({ cand: a, sec: Array.from(secs)[0], kind: 'inside' });
+    });
+    return moved;
+}
+
 // Контуры столов из подложки. Связь с местами геометрическая: контур, внутри которого лежат места одного сектора,
 // переносится из подложки в группу этого сектора и получает имя Контур_1.
 // Берутся только самые внутренние контуры (панели и фоны с несколькими столами остаются в подложке).
@@ -119,17 +200,8 @@ function intiExtractOutlines(inner, vb, list) {
                 }
             }
         });
-        const withSeats = cands.filter(c => c.inside.length);
-        const inner2 = (a, b) => b.b.x >= a.b.x - 0.5 && b.b.y >= a.b.y - 0.5 && b.b.x + b.b.width <= a.b.x + a.b.width + 0.5 && b.b.y + b.b.height <= a.b.y + a.b.height + 0.5;
-        const moved = [];
-        withSeats.forEach(a => {
-            // не самый внутренний: внутри него есть другой контур с местами
-            const hasInner = withSeats.some(b => b !== a && b.b.width * b.b.height < a.b.width * a.b.height && inner2(a, b));
-            if (hasInner) return;
-            const secs = new Set(a.inside.map(k => pts[k].sec));
-            if (secs.size !== 1) return;   // места разных секторов: контур остаётся в подложке
-            moved.push({ cand: a, sec: Array.from(secs)[0] });
-        });
+        const moved = intiPickOutlines(cands, pts);
+        result.stats = { cands: cands.length, around: moved.filter(m => m.kind === 'around').length, inside: moved.filter(m => m.kind === 'inside').length };
         moved.forEach(m => {
             const orig = origEls[m.cand.i];
             if (!orig || !orig.parentNode) return;
@@ -233,6 +305,10 @@ function processInti() {
             svg = new XMLSerializer().serializeToString(parsed);
         }
 
+        if (intiSub && outl.stats) {
+            console.info('Inti: контуры', outl.stats);
+            if (!outl.count) addWarn('Контуры не найдены (кандидатов в подложке: ' + outl.stats.cands + '). Проверьте, что подложка загружена целиком');
+        }
         showPreview(svg);
         setStatus('✓ Мест: ' + list.length);
         document.getElementById('inti-download').style.display = 'block';
