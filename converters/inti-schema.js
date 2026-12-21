@@ -276,7 +276,7 @@ function intiPickOutlines(cands, pts) {
     return moved;
 }
 
-// Контуры столов из подложки. Связь с местами геометрическая: контур, внутри которого лежат места одного сектора,
+// Запасной вариант (когда в данных секторов нет контуров): контуры столов из подложки. Связь с местами геометрическая: контур, внутри которого лежат места одного сектора,
 // переносится из подложки в группу этого сектора и получает имя Контур_1.
 // Берутся только самые внутренние контуры (панели и фоны с несколькими столами остаются в подложке).
 function intiExtractOutlines(inner, vb, list) {
@@ -454,7 +454,9 @@ function processInti() {
         });
 
         // Контуры столов из подложки переносим в группы своих секторов
-        const outl = intiSub ? intiExtractOutlines(intiSub.inner, intiSub.vb, list) : { inner: '', bySector: new Map(), count: 0 };
+        // Если контуры секторов есть в данных, столы и диваны остаются в подложке как есть.
+        // Поиск контуров по подложке нужен только как запасной вариант, когда в данных контуров нет.
+        const outl = (intiSub && !secOutline.size) ? intiExtractOutlines(intiSub.inner, intiSub.vb, list) : { inner: '', bySector: new Map(), count: 0 };
 
         let body;
         if (document.getElementById('inti-grp').checked) {
