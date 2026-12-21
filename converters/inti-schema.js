@@ -66,7 +66,7 @@ function parseInti(quiet) {
 // Чтобы не принять за контур цены или цвета, геометрия должна лежать рядом с местами этого сектора.
 // Возвращает строку d для <path> или null.
 function intiSectorOutline(rec, seats) {
-    if (!Array.isArray(rec) || !seats.length) return null;
+    if (!Array.isArray(rec)) return null;
     const num = v => typeof v === 'number' && isFinite(v);
     const ring = pairs => 'M' + pairs.map(p => p[0] + ' ' + p[1]).join(' L') + ' Z';
     const fromNumbers = a => { const r = []; for (let i = 0; i + 1 < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; };
@@ -86,7 +86,7 @@ function intiSectorOutline(rec, seats) {
             if (m) return parse(m[1], depth + 1);
             if (/^[Mm]\s*-?[\d.]/.test(t) && /^[MmLlHhVvCcSsQqTtAaZz\d\s.,eE+-]+$/.test(t)) {
                 const n = (t.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) || []).map(Number);
-                return [{ d: t, pts: /[a-z]/.test(t.replace(/[eE]/g, '')) ? null : fromNumbers(n) }];   // относительные команды: положение не проверяем
+                return [{ d: t, strong: true, pts: /[a-z]/.test(t.replace(/[eE]/g, '')) ? null : fromNumbers(n) }];   // относительные команды: положение не проверяем
             }
             if (/^[-\d.,\s eE+]+$/.test(t)) {
                 const n = (t.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) || []).map(Number);
@@ -109,7 +109,7 @@ function intiSectorOutline(rec, seats) {
             // массив объектов с геометрией: [{path: "M…", center: {…}, tooltip: …}] (так сайт Intickets хранит контур сектора)
             if (v.length && v.every(r => r && typeof r === 'object' && !Array.isArray(r))) {
                 const parts = v.map(r => parse(r, depth + 1)[0]).filter(Boolean);
-                if (parts.length) return [{ d: parts.map(x => x.d).join(' '), pts: [].concat(...parts.map(x => x.pts || [])) }];
+                if (parts.length) return [{ d: parts.map(x => x.d).join(' '), strong: parts.every(x => x.strong), pts: [].concat(...parts.map(x => x.pts || [])) }];
                 return [];
             }
             // несколько контуров: массив массивов точек
@@ -131,20 +131,27 @@ function intiSectorOutline(rec, seats) {
         return [];
     }
 
-    // Рамка мест сектора, чуть расширенная
-    const xs = seats.map(s => s[3]), ys = seats.map(s => s[4]);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const padX = Math.max(20, (x1 - x0) * 0.25), padY = Math.max(20, (y1 - y0) * 0.25);
+    // Рамка мест сектора, чуть расширенная (если мест нет, сверять не с чем)
+    let padX = 20, padY = 20, x0 = 0, y0 = 0;
+    if (seats.length) {
+        const xs = seats.map(s => s[3]), ys = seats.map(s => s[4]);
+        x0 = Math.min(...xs); y0 = Math.min(...ys);
+        padX = Math.max(20, (Math.max(...xs) - x0) * 0.25); padY = Math.max(20, (Math.max(...ys) - y0) * 0.25);
+    }
     let best = null;
     for (let i = 2; i < rec.length; i++) {
         const variants = parse(rec[i], 0);
         for (const r of variants) {
-            if (r.pts && r.pts.length) {
-                const px = r.pts.map(p => p[0]), py = r.pts.map(p => p[1]);
-                const a0 = Math.min(...px), a1 = Math.max(...px), b0 = Math.min(...py), b1 = Math.max(...py);
-                // не меньше половины мест сектора должно лежать в рамке геометрии
-                const inBox = seats.filter(s => s[3] >= a0 - padX && s[3] <= a1 + padX && s[4] >= b0 - padY && s[4] <= b1 + padY).length;
-                if (inBox < seats.length * 0.5) continue;
+            // Надёжная геометрия (path из объекта или строка пути) берётся как есть: у танцпола и зон без мест сверять не с чем.
+            // Всё остальное (числа, точки) должно лежать рядом с местами сектора: не меньше половины мест в рамке геометрии
+            if (!r.strong) {
+                if (!seats.length) continue;
+                if (r.pts && r.pts.length) {
+                    const px = r.pts.map(p => p[0]), py = r.pts.map(p => p[1]);
+                    const a0 = Math.min(...px), a1 = Math.max(...px), b0 = Math.min(...py), b1 = Math.max(...py);
+                    const inBox = seats.filter(s => s[3] >= a0 - padX && s[3] <= a1 + padX && s[4] >= b0 - padY && s[4] <= b1 + padY).length;
+                    if (inBox < seats.length * 0.5) continue;
+                }
             }
             if (!best || r.d.length > best.d.length) best = r;
             if (variants.exclusive) break;
@@ -379,6 +386,28 @@ function processInti() {
         const xs = list.map(s => s[3]), ys = list.map(s => s[4]), pad = r + 10;
         let x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
         let w = Math.max(...xs) + pad - x0, h = Math.max(...ys) + pad - y0;
+        // Контуры секторов могут выходить за рамку мест (танцпол): расширяем холст, если подложки нет
+        const pathBox = d => {
+            if (/[a-zA-Z]/.test(d.replace(/[MLCZmlcz]/g, '').replace(/[eE]/g, ''))) return null;   // только простые команды
+            const n = (d.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) || []).map(Number);
+            const px = n.filter((_, i) => i % 2 === 0), py = n.filter((_, i) => i % 2 === 1);
+            return px.length && py.length ? { x0: Math.min(...px), x1: Math.max(...px), y0: Math.min(...py), y1: Math.max(...py) } : null;
+        };
+        const outBoxes = [];
+        if (!intiSub) {
+            const exAll = intiSectorExtras(intiTop, intiSectors);
+            intiSectors.forEach(rec => {
+                const id = String(rec[0]);
+                if (secId && id !== secId) return;
+                const d = intiSectorOutline(rec.concat(exAll.get(id) || []), list.filter(x => String(x[5]) === id));
+                const b = d && pathBox(d);
+                if (b) outBoxes.push(b);
+            });
+            if (outBoxes.length) {
+                x0 = Math.min(x0, ...outBoxes.map(b => b.x0 - 10)); y0 = Math.min(y0, ...outBoxes.map(b => b.y0 - 10));
+                w = Math.max(x0 + w, ...outBoxes.map(b => b.x1 + 10)) - x0; h = Math.max(y0 + h, ...outBoxes.map(b => b.y1 + 10)) - y0;
+            }
+        }
         // Подложка рисуется от левого верхнего угла холста, места лежат в координатах холста
         let subShift = '';
         if (intiSub) {
@@ -396,12 +425,17 @@ function processInti() {
 
         // Контуры секторов из данных сектора (если они там есть)
         const secOutline = new Map();
+        const seatless = [];   // сектора без мест (танцпол и т.п.), у которых есть только контур
         const extrasBySector = intiSectorExtras(intiTop, intiSectors);
         intiSectors.forEach(rec => {
-            const own = list.filter(x => String(x[5]) === String(rec[0]));
-            const full = rec.concat(extrasBySector.get(String(rec[0])) || []);
-            const d = own.length ? intiSectorOutline(full, own) : null;
-            if (d) secOutline.set(String(rec[0]), '<path id="Контур_1" d="' + esc(d) + '" fill="none" stroke="#000000" stroke-width="1"/>');
+            const id = String(rec[0]);
+            if (secId && id !== secId) return;
+            const own = list.filter(x => String(x[5]) === id);
+            const full = rec.concat(extrasBySector.get(id) || []);
+            const d = intiSectorOutline(full, own);
+            if (!d) return;
+            secOutline.set(id, '<path id="Контур_1" d="' + esc(d) + '" fill="none" stroke="#000000" stroke-width="1"/>');
+            if (!own.length) seatless.push({ id: id, name: rec[1], d: d });
         });
 
         // Контуры столов из подложки переносим в группы своих секторов
@@ -415,6 +449,10 @@ function processInti() {
                 const own = (secOutline.has(String(k)) ? [secOutline.get(String(k))] : []).concat(outl.bySector.get(String(k)) || []);
                 return `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${own.join('\n')}${own.length ? '\n' : ''}${g[k].map(circle).join('\n')}\n</g>`;
             }).join('\n');
+            // сектора без мест: группа только с контуром
+            seatless.forEach(q => {
+                body += `\n<g id="${esc(sectorTitle(q.name, 'sector'))}">\n${secOutline.get(q.id)}\n</g>`;
+            });
         } else {
             body = list.map(circle).join('\n');
             const all = Array.from(secOutline.values()).concat(Array.from(outl.bySector.values()).flat());
