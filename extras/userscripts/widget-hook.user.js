@@ -11,7 +11,7 @@
     if (window.__widgetHook) return;
     window.__widgetHook = true;
 
-    const VERSION = '2';
+    const VERSION = '3';
     const WAIT_SVG_MS = 4000; // сколько ждём подложку после того, как найдены данные
     let best = null;          // данные: [[сектора], [места]]
     let bestSvg = '';         // самая большая подложка (SVG) среди ответов страницы
@@ -30,11 +30,25 @@
             typeof r[1][0][3] === 'number' && typeof r[1][0][4] === 'number';
     }
 
+    // Что нарисовано на самой странице: встроенные SVG и картинки SVG (контуры секторов могут быть там, а не в ответах fetch/XHR)
+    function domSummary() {
+        try {
+            const cut = u => String(u || '').split('?')[0].split('#')[0].slice(0, 140);
+            const cnt = (el, t) => el.querySelectorAll(t).length;
+            const inl = Array.from(document.querySelectorAll('svg')).filter(x => !x.closest('#__widget_hook')).slice(0, 8)
+                .map(x => '  встроенный svg: path ' + cnt(x, 'path') + ', polygon ' + cnt(x, 'polygon') + ', rect ' + cnt(x, 'rect') + ', circle ' + cnt(x, 'circle') + ', text ' + cnt(x, 'text') + ' | class="' + (x.getAttribute('class') || '') + '"');
+            const ext = Array.from(document.querySelectorAll('img, object, image, embed')).map(e => cut(e.currentSrc || e.src || e.data || e.getAttribute('href') || e.getAttribute('xlink:href')))
+                .filter(u => /\.svg|^data:image\/svg/i.test(u)).slice(0, 8).map(u => '  картинка svg: ' + u);
+            return '\nна странице: встроенных svg ' + inl.length + ', картинок svg ' + ext.length + (inl.concat(ext).length ? '\n' + inl.concat(ext).join('\n') : '');
+        } catch (e) { return '\nна странице: не удалось прочитать (' + (e && e.message || e) + ')'; }
+    }
+
     function debugText() {
         return 'Диагностика widget-hook (версия ' + VERSION + ')\n' + location.origin + location.pathname +
             '\nнайдены данные мест: ' + (best ? best[1].length + ' мест, секторов ' + best[0].length : 'нет') +
             '\nпример сектора: ' + (best && best[0][0] ? JSON.stringify(best[0][0]).slice(0, 300) : '-') +
-            '\nSVG-ответов: ' + allSvgs.length + '\n' + svgLog.join('\n') +
+            '\nпример записи места: ' + (best && best[1][0] ? JSON.stringify(best[1][0]) : '-') +
+            '\nSVG-ответов: ' + allSvgs.length + '\n' + svgLog.join('\n') + domSummary() +
             '\nJSON-ответов (больше 1500 симв.): ' + jsonLog.length + '\n' + jsonLog.join('\n');
     }
 
