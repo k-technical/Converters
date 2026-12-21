@@ -106,6 +106,12 @@ function intiSectorOutline(rec, seats) {
             }
             if (v.length >= 6 && v.length % 2 === 0 && v.every(num)) return [shape(fromNumbers(v))];
             if (v.length >= 3 && v.every(p => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]))) return [shape(v.map(p => [p[0], p[1]]))];
+            // массив объектов с геометрией: [{path: "M…", center: {…}, tooltip: …}] (так сайт Intickets хранит контур сектора)
+            if (v.length && v.every(r => r && typeof r === 'object' && !Array.isArray(r))) {
+                const parts = v.map(r => parse(r, depth + 1)[0]).filter(Boolean);
+                if (parts.length) return [{ d: parts.map(x => x.d).join(' '), pts: [].concat(...parts.map(x => x.pts || [])) }];
+                return [];
+            }
             // несколько контуров: массив массивов точек
             if (v.length && v.every(r => Array.isArray(r))) {
                 const parts = v.map(r => parse(r, depth + 1)[0]).filter(Boolean);
