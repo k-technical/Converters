@@ -11,7 +11,7 @@
     if (window.__widgetHook) return;
     window.__widgetHook = true;
 
-    const VERSION = '4';
+    const VERSION = '5';
     const WAIT_SVG_MS = 4000; // сколько ждём подложку после того, как найдены данные
     let best = null;          // данные: [[сектора], [места]]
     let bestSvg = '';         // самая большая подложка (SVG) среди ответов страницы
@@ -28,6 +28,29 @@
         return Array.isArray(r) && Array.isArray(r[0]) && Array.isArray(r[1]) && r[1].length > 20 &&
             Array.isArray(r[1][0]) && r[1][0].length === 6 && typeof r[1][0][1] === 'string' &&
             typeof r[1][0][3] === 'number' && typeof r[1][0][4] === 'number';
+    }
+
+    // Краткая запись данных: длинные строки и массивы сокращаются, видна только форма
+    function brief(v, d) {
+        d = d || 0;
+        if (typeof v === 'string') return JSON.stringify(v.length > 40 ? v.slice(0, 40) + '…[' + v.length + ']' : v);
+        if (Array.isArray(v)) {
+            if (d > 5) return '[…]';
+            return '[' + v.slice(0, 8).map(x => brief(x, d + 1)).join(',') + (v.length > 8 ? ',…(' + v.length + ')' : '') + ']';
+        }
+        if (v && typeof v === 'object') {
+            if (d > 5) return '{…}';
+            return '{' + Object.keys(v).slice(0, 12).map(k => JSON.stringify(k) + ':' + brief(v[k], d + 1)).join(',') + '}';
+        }
+        return JSON.stringify(v);
+    }
+
+    // Все сектора одной строкой: название, число мест, форма записи (так видно, где у сектора лежит контур)
+    function sectorsSummary() {
+        try {
+            if (!best) return '-';
+            return best[0].map(rec => '  ' + JSON.stringify(rec[1]) + ' | мест ' + best[1].filter(x => String(x[5]) === String(rec[0])).length + ' | ' + brief(rec.slice(2))).join('\n');
+        } catch (e) { return 'не удалось: ' + (e && e.message || e); }
     }
 
     // Что нарисовано на самой странице: встроенные SVG и картинки SVG (контуры секторов могут быть там, а не в ответах fetch/XHR)
@@ -47,6 +70,7 @@
         return 'Диагностика widget-hook (версия ' + VERSION + ')\n' + location.origin + location.pathname +
             '\nнайдены данные мест: ' + (best ? best[1].length + ' мест, секторов ' + best[0].length : 'нет') +
             '\nэлементов данных верхнего уровня: ' + (best ? best.length : '-') +
+            '\nвсе сектора (название | мест | форма записи):\n' + sectorsSummary() +
             '\nсамая длинная запись сектора: ' + (best && best[0].length ? JSON.stringify(best[0].slice().sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0]).slice(0, 700) : '-') +
             (best && best.length > 2 ? '\nостальные массивы данных: ' + JSON.stringify(best.slice(2)).slice(0, 700) : '') +
             '\nпример записи места: ' + (best && best[1][0] ? JSON.stringify(best[1][0]) : '-') +
