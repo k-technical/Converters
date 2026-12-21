@@ -100,6 +100,69 @@ function qParseStructured(code) {
     return seats;
 }
 
+// ---- Упакованный формат: (function(cfg){var d=[колонки];var keys=[...];...})(window.schemeConfig) ----
+// Колонки закодированы так же, как в window.__qtickets_decoder на странице Qtickets:
+// 0 - значения как есть, 1 - дельты (с делителем), 2 - дельты дельт, 3 - словарь и индексы, 4 - словарь и серии [индекс, сколько раз]
+function qDecodeColumn(c) {
+    const t = c[0];
+    let a, s, m, r, i, j, p = 0, d = 0;
+    if (t === 0) return c[1];
+    if (t === 3) { a = c[1]; s = c[2]; r = new Array(s.length); for (i = 0; i < s.length; i++) r[i] = a[s[i]]; return r; }
+    if (t === 4) { a = c[1]; s = c[2]; r = []; for (i = 0; i < s.length; i += 2) for (j = s[i + 1]; j--;) r.push(a[s[i]]); return r; }
+    m = c[1]; s = c[2]; r = new Array(s.length);
+    for (i = 0; i < s.length; i++) {
+        if (t === 1) p += s[i]; else { d += s[i]; p += d; }
+        r[i] = p / m;
+    }
+    return r;
+}
+
+// Текст массива [...] с позиции start (с учётом строк внутри)
+function qBracketSlice(text, start) {
+    let depth = 0, inStr = false, esc = false;
+    for (let j = start; j < text.length; j++) {
+        const ch = text[j];
+        if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+        } else if (ch === '"') inStr = true;
+        else if (ch === '[') depth++;
+        else if (ch === ']' && --depth === 0) return text.slice(start, j + 1);
+    }
+    throw new Error('Не закрыт массив');
+}
+
+function qParsePacked(code) {
+    const seats = [];
+    code.split(/\(function\(cfg\)\{/).slice(1).forEach(b => {
+        const dIdx = b.indexOf('var d=[');
+        const kIdx = b.indexOf('var keys=[');
+        if (dIdx < 0 || kIdx < 0) return;
+        try {
+            const d = JSON.parse(qBracketSlice(b, dIdx + 'var d='.length));
+            const keys = JSON.parse(qBracketSlice(b, kIdx + 'var keys='.length));
+            const cols = d.map(qDecodeColumn);
+            const n = cols[0] ? cols[0].length : 0;
+            for (let i = 0; i < n; i++) {
+                const o = {};
+                keys.forEach((k, idx) => { o[k] = cols[idx] ? cols[idx][i] : undefined; });
+                if (typeof o.x === 'number' && typeof o.y === 'number' && o.place != null) {
+                    seats.push({
+                        row: o.row != null ? String(o.row) : '0',
+                        place: String(o.place),
+                        x: o.x,
+                        y: o.y,
+                        zone: o.zone_id || '',
+                        admission: !!o.admission
+                    });
+                }
+            }
+        } catch (e) { /* блок нестандартный: пропускаем */ }
+    });
+    return seats;
+}
+
 function extractSeatsFromCode(code, maxCoord = 2000) {
     const seats = [];
     const lines = code.split('\n');
@@ -224,7 +287,8 @@ function processQ() {
         // Точный разбор; если формат кода другой, запасной эвристический
         const cfg = qExtractConfig(code);
         const screen = cfg && cfg.screens && (cfg.screens.default || Object.values(cfg.screens)[0]);
-        let seats = qDedupe(qParseStructured(code));
+        // Старый формат (var seats=[[…]]) и упакованный (var d=[…] с декодером) разбираются точно, оба могут быть в одном коде
+        let seats = qDedupe(qParseStructured(code).concat(qParsePacked(code)));
         let exact = true;
         if (!seats.length) {
             seats = extractSeatsFromCode(code, maxCoord);
