@@ -11,7 +11,7 @@
     if (window.__widgetHook) return;
     window.__widgetHook = true;
 
-    const VERSION = '3';
+    const VERSION = '4';
     const WAIT_SVG_MS = 4000; // сколько ждём подложку после того, как найдены данные
     let best = null;          // данные: [[сектора], [места]]
     let bestSvg = '';         // самая большая подложка (SVG) среди ответов страницы
@@ -46,7 +46,9 @@
     function debugText() {
         return 'Диагностика widget-hook (версия ' + VERSION + ')\n' + location.origin + location.pathname +
             '\nнайдены данные мест: ' + (best ? best[1].length + ' мест, секторов ' + best[0].length : 'нет') +
-            '\nпример сектора: ' + (best && best[0][0] ? JSON.stringify(best[0][0]).slice(0, 300) : '-') +
+            '\nэлементов данных верхнего уровня: ' + (best ? best.length : '-') +
+            '\nсамая длинная запись сектора: ' + (best && best[0].length ? JSON.stringify(best[0].slice().sort((a, b) => JSON.stringify(b).length - JSON.stringify(a).length)[0]).slice(0, 700) : '-') +
+            (best && best.length > 2 ? '\nостальные массивы данных: ' + JSON.stringify(best.slice(2)).slice(0, 700) : '') +
             '\nпример записи места: ' + (best && best[1][0] ? JSON.stringify(best[1][0]) : '-') +
             '\nSVG-ответов: ' + allSvgs.length + '\n' + svgLog.join('\n') + domSummary() +
             '\nJSON-ответов (больше 1500 симв.): ' + jsonLog.length + '\n' + jsonLog.join('\n');
