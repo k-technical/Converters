@@ -57,6 +57,74 @@ function parseInti(quiet) {
     return true;
 }
 
+// Контур сектора из самой записи сектора (если сайт рисует контуры по данным, а не берёт их из подложки).
+// Ищем в полях записи (после id и названия) геометрию: path "M…", строку точек, <path>/<polygon> в виде текста,
+// массив пар [x,y], плоский массив чисел или объект с полем d/points/path/polygon/outline/contour/shape.
+// Чтобы не принять за контур цены или цвета, геометрия должна лежать рядом с местами этого сектора.
+// Возвращает строку d для <path> или null.
+function intiSectorOutline(rec, seats) {
+    if (!Array.isArray(rec) || !seats.length) return null;
+    const num = v => typeof v === 'number' && isFinite(v);
+    const ring = pairs => 'M' + pairs.map(p => p[0] + ' ' + p[1]).join(' L') + ' Z';
+    const fromNumbers = a => { const r = []; for (let i = 0; i + 1 < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; };
+    const KEYS = /^(d|path|points|polygon|polyline|outline|contour|shape|border|coords?)$/i;
+
+    // Разбор одного значения: { d, pts } (pts нужны для проверки положения)
+    function parse(v, depth) {
+        if (depth > 2 || v == null) return null;
+        if (typeof v === 'string') {
+            const t = v.trim();
+            if (t.length < 12) return null;
+            let m = t.match(/<path[^>]*\sd\s*=\s*["']([^"']+)["']/i);
+            if (m) return parse(m[1], depth + 1);
+            m = t.match(/<poly(?:gon|line)[^>]*\spoints\s*=\s*["']([^"']+)["']/i);
+            if (m) return parse(m[1], depth + 1);
+            if (/^[Mm]\s*-?[\d.]/.test(t) && /^[MmLlHhVvCcSsQqTtAaZz\d\s.,eE+-]+$/.test(t)) {
+                const n = (t.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) || []).map(Number);
+                return { d: t, pts: /[a-z]/.test(t.replace(/[eE]/g, '')) ? null : fromNumbers(n) };   // относительные команды: положение не проверяем
+            }
+            if (/^[-\d.,\s eE+]+$/.test(t)) {
+                const n = (t.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/gi) || []).map(Number);
+                if (n.length >= 6 && n.length % 2 === 0) { const pts = fromNumbers(n); return { d: ring(pts), pts }; }
+            }
+            return null;
+        }
+        if (Array.isArray(v)) {
+            if (v.length >= 6 && v.length % 2 === 0 && v.every(num)) { const pts = fromNumbers(v); return { d: ring(pts), pts }; }
+            if (v.length >= 3 && v.every(p => Array.isArray(p) && p.length >= 2 && num(p[0]) && num(p[1]))) { const pts = v.map(p => [p[0], p[1]]); return { d: ring(pts), pts }; }
+            // несколько контуров: массив массивов точек
+            if (v.length && v.every(r => Array.isArray(r))) {
+                const parts = v.map(r => parse(r, depth + 1)).filter(Boolean);
+                if (parts.length === v.length) return { d: parts.map(x => x.d).join(' '), pts: [].concat(...parts.map(x => x.pts || [])) };
+            }
+            return null;
+        }
+        if (typeof v === 'object') {
+            for (const k of Object.keys(v)) { if (KEYS.test(k)) { const r = parse(v[k], depth + 1); if (r) return r; } }
+        }
+        return null;
+    }
+
+    // Рамка мест сектора, чуть расширенная
+    const xs = seats.map(s => s[3]), ys = seats.map(s => s[4]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const padX = Math.max(20, (x1 - x0) * 0.25), padY = Math.max(20, (y1 - y0) * 0.25);
+    let best = null;
+    for (let i = 2; i < rec.length; i++) {
+        const r = parse(rec[i], 0);
+        if (!r) continue;
+        if (r.pts && r.pts.length) {
+            const px = r.pts.map(p => p[0]), py = r.pts.map(p => p[1]);
+            const a0 = Math.min(...px), a1 = Math.max(...px), b0 = Math.min(...py), b1 = Math.max(...py);
+            // не меньше половины мест сектора должно лежать в рамке геометрии
+            const inBox = seats.filter(s => s[3] >= a0 - padX && s[3] <= a1 + padX && s[4] >= b0 - padY && s[4] <= b1 + padY).length;
+            if (inBox < seats.length * 0.5) continue;
+        }
+        if (!best || r.d.length > best.d.length) best = r;
+    }
+    return best ? best.d : null;
+}
+
 // Выбор контуров по геометрии (без DOM, поэтому легко проверяется).
 // cands: [{b:{x,y,width,height}, round, inside:[индексы мест внутри]}], pts: [{x,y,sec}]
 // Возвращает [{cand, sec, kind}], kind = 'around' | 'inside'.
@@ -278,6 +346,14 @@ function processInti() {
             return `<circle id="${esc(id)}" cx="${s[3]}" cy="${s[4]}" r="${r}" fill="${c}"/>`;
         };
 
+        // Контуры секторов из данных сектора (если они там есть)
+        const secOutline = new Map();
+        intiSectors.forEach(rec => {
+            const own = list.filter(x => String(x[5]) === String(rec[0]));
+            const d = own.length ? intiSectorOutline(rec, own) : null;
+            if (d) secOutline.set(String(rec[0]), '<path id="Контур_1" d="' + esc(d) + '" fill="none" stroke="#000000" stroke-width="1"/>');
+        });
+
         // Контуры столов из подложки переносим в группы своих секторов
         const outl = intiSub ? intiExtractOutlines(intiSub.inner, intiSub.vb, list) : { inner: '', bySector: new Map(), count: 0 };
 
@@ -285,10 +361,13 @@ function processInti() {
         if (document.getElementById('inti-grp').checked) {
             const g = {};
             list.forEach(s => (g[s[5]] = g[s[5]] || []).push(s));
-            body = Object.keys(g).map(k => `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${(outl.bySector.get(String(k)) || []).join('\n')}${outl.bySector.has(String(k)) ? '\n' : ''}${g[k].map(circle).join('\n')}\n</g>`).join('\n');
+            body = Object.keys(g).map(k => {
+                const own = (secOutline.has(String(k)) ? [secOutline.get(String(k))] : []).concat(outl.bySector.get(String(k)) || []);
+                return `<g id="${esc(sectorTitle(names[k], 'sector'))}">\n${own.join('\n')}${own.length ? '\n' : ''}${g[k].map(circle).join('\n')}\n</g>`;
+            }).join('\n');
         } else {
             body = list.map(circle).join('\n');
-            const all = Array.from(outl.bySector.values()).flat();
+            const all = Array.from(secOutline.values()).concat(Array.from(outl.bySector.values()).flat());
             if (all.length) body = '<g id="Контуры">\n' + all.join('\n') + '\n</g>\n' + body;
         }
         let back = intiSub ? `<g id="Подложка"${subShift}>${outl.count ? outl.inner : intiSub.inner}</g>\n` : '';
@@ -305,10 +384,12 @@ function processInti() {
             svg = new XMLSerializer().serializeToString(parsed);
         }
 
-        if (intiSub && outl.stats) {
-            console.info('Inti: контуры', outl.stats);
-            if (!outl.count) addWarn('Контуры не найдены (кандидатов в подложке: ' + outl.stats.cands + '). Проверьте, что подложка загружена целиком');
+        if (!secOutline.size && !outl.count) {
+            const sample = intiSectors[0] ? JSON.stringify(intiSectors[0]).slice(0, 220) : '-';
+            addWarn('Контуров нет: в записях секторов геометрии не найдено, ' + (intiSub ? 'в подложке подходящих контуров нет (кандидатов: ' + (outl.stats ? outl.stats.cands : 0) + ')' : 'подложка не загружена') +
+                '. Запись сектора: ' + sample);
         }
+        console.info('Inti: контуры секторов из данных:', secOutline.size, '| из подложки:', outl.stats || '-');
         showPreview(svg);
         setStatus('✓ Мест: ' + list.length);
         document.getElementById('inti-download').style.display = 'block';
