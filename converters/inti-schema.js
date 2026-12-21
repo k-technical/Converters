@@ -59,6 +59,21 @@ function parseInti(quiet) {
     return true;
 }
 
+// Краткая запись данных для диагностики: длинные строки и массивы сокращаются, видна только форма
+function intiBrief(v, d) {
+    d = d || 0;
+    if (typeof v === 'string') return JSON.stringify(v.length > 40 ? v.slice(0, 40) + '…[' + v.length + ']' : v);
+    if (Array.isArray(v)) {
+        if (d > 5) return '[…]';
+        return '[' + v.slice(0, 8).map(x => intiBrief(x, d + 1)).join(',') + (v.length > 8 ? ',…(' + v.length + ')' : '') + ']';
+    }
+    if (v && typeof v === 'object') {
+        if (d > 5) return '{…}';
+        return '{' + Object.keys(v).slice(0, 12).map(k => JSON.stringify(k) + ':' + intiBrief(v[k], d + 1)).join(',') + '}';
+    }
+    return JSON.stringify(v);
+}
+
 // Контур сектора из данных (сайт рисует голубую рамку сектора по ним, в подложке её нет).
 // Ищем геометрию в записи сектора (поля после id и названия) и в записях других массивов данных, привязанных к id сектора.
 // Понимаем: path "M…", строку точек, <path>/<polygon> текстом, массив пар [x,y], плоский массив чисел,
@@ -477,6 +492,13 @@ function processInti() {
             const sample = (longest ? JSON.stringify(longest).slice(0, 400) : '-') + (intiTop.length ? ' | доп. данных: ' + intiTop.length + ': ' + JSON.stringify(intiTop).slice(0, 300) : '');
             addWarn('Контуров нет: в записях секторов геометрии не найдено, ' + (intiSub ? 'в подложке подходящих контуров нет (кандидатов: ' + (outl.stats ? outl.stats.cands : 0) + ')' : 'подложка не загружена') +
                 '. Запись сектора: ' + sample);
+        }
+        // Сектора, для которых контур не найден (например, танцпол): показываем форму их записей, чтобы можно было доработать разбор
+        const noOutline = intiSectors.filter(rec => (!secId || String(rec[0]) === secId) && !secOutline.has(String(rec[0])));
+        if (noOutline.length && secOutline.size) {
+            addWarn('Без контура остались сектора (' + noOutline.length + '): ' + noOutline.slice(0, 8).map(rec =>
+                JSON.stringify(rec[1]) + ' мест ' + intiSeats.filter(x => String(x[5]) === String(rec[0])).length + ' ' + intiBrief(rec.slice(2))).join(' | ') +
+                (intiTop.length ? ' | доп.данные: ' + intiBrief(intiTop) : ''));
         }
         console.info('Inti: контуры секторов из данных:', secOutline.size, '| из подложки:', outl.stats || '-');
         showPreview(svg);
