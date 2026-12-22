@@ -29,7 +29,7 @@ async function readOcrFile(file) {
 }
 
 function ocrUseLast() {
-    if (!window.lastResultSvg) { setStatus('Нет результата конвертера: сначала сконвертируйте схему или загрузите файл', true); return; }
+    if (!window.lastResultSvg) { setStatus('Нет результата конвертера: сначала сконвертируйте данные или загрузите файл', true); return; }
     ocrSetSvg(window.lastResultSvg, 'последний результат');
     if (ocrSource) ocrStart();
 }
@@ -494,7 +494,7 @@ async function ocrStart() {
         ocrItems = ocrItems.concat(ocrCollectLightItems(groupIdxs, ocrItems.length));
         if (!ocrItems.length) {
             const real = Array.from(doc.querySelectorAll('text')).filter(t => (t.textContent || '').trim()).length;
-            throw new Error(real ? 'Текст в схеме уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры: нет групп с контурами букв и светлого текста. Если буквы лежат отдельными путями, сгруппируйте каждую подпись');
+            throw new Error(real ? 'Текст в файле уже настоящий (' + real + ' элементов), OCR не нужен' : 'Не найдены надписи-контуры: нет групп с контурами букв и светлого текста. Если буквы лежат отдельными путями, сгруппируйте каждую подпись');
         }
         if (ocrItems.length > 5000) throw new Error('Слишком много объектов (' + ocrItems.length + '): распознавание займёт слишком много времени. Оставьте в файле только группу с подписями');
         ocrCropDoc = ocrParse(ocrSource);
@@ -628,7 +628,7 @@ function ocrClear() {
     document.getElementById('ocr-file').value = '';
     const dzc = document.getElementById('ocr-dropzone');
     dzc.classList.remove('active');
-    dzc.querySelector('p').textContent = 'Перетащите SVG со схемой';
+    dzc.querySelector('p').textContent = 'Перетащите SVG';
     document.getElementById('ocr-list').innerHTML = '';
     document.getElementById('ocr-progress').textContent = '';
     document.getElementById('ocr-download').style.display = 'none';
