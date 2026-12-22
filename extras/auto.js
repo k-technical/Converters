@@ -7,7 +7,6 @@ const AUTO_HANDLERS = {
     'tland-svg': { label: 'T-Land', apply: d => tlandApplyBundle(d), download: () => downloadTland(), clear: () => clearTland() },
     'redk-files': { label: 'Red-K', apply: d => redkApplyBundle(d), download: () => downloadRedk(), clear: () => clearRedk() },
     'rado-json': { label: 'Rad-o', apply: d => radoApplyBundle(d), download: () => downloadRado(), clear: () => clearRado() },
-    'afisha-json': { label: 'Afisha', apply: d => afishaApplyBundle(d), download: () => downloadAfisha(), clear: () => clearAfisha() },
     'afilist-json': { label: 'Afi-List', apply: d => afilistApplyBundle(d), download: () => downloadAfilist(), clear: () => clearAfilist() },
     'inti-data': { label: 'Inti-IF', apply: d => intiApplyBundle(d), download: () => downloadInti(), clear: () => clearInti() }
 };
