@@ -112,11 +112,24 @@ function afilistBuild(data) {
     return { groups, shapes, texts, places };
 }
 
+// Схема может прийти в обёртке ({"data": {...}} и т.п.): ищем объект, где есть массив places или decors
+function afilistFindData(v, depth) {
+    if (!v || typeof v !== 'object' || depth > 4) return null;
+    if (!Array.isArray(v) && (Array.isArray(v.places) || Array.isArray(v.decors))) return v;
+    let best = null;
+    Object.keys(v).forEach(k => {
+        const r = afilistFindData(v[k], depth + 1);
+        if (r && (!best || (r.places || []).length > (best.places || []).length)) best = r;
+    });
+    return best;
+}
+
 function processAfilist() {
     try {
         const text = document.getElementById('afilist-json').value.trim();
         if (!text) throw new Error('Вставьте JSON или загрузите файл');
-        const data = extractJSON(text);
+        let data = extractJSON(text);
+        data = afilistFindData(data, 0) || data;
         if (!data.places && !data.decors) throw new Error('В JSON нет ни places, ни decors');
 
         const result = afilistBuild(data);
