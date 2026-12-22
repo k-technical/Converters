@@ -11,17 +11,18 @@
 // @match        https://*.redkassa.ru/*
 // @match        https://*.mosflot.ru/*
 // @match        https://radario.ru/*
-// @match        https://*.afi-list.ru/*
 // @match        https://*.radario.ru/*
+// @match        https://afisha.ru/*
+// @match        https://*.afisha.ru/*
 // @run-at       document-start
 // @grant        GM.xmlHttpRequest
 // @grant        GM_xmlhttpRequest
 // @connect      cdn.qtickets.tech
 // ==/UserScript==
-// Afi-List: домен в @match выше указан предположительно, проверьте его и поправьте.
+// Afi-List работает на afisha.ru (адреса вида https://www.afisha.ru/wl/402/api#/place/…).
 // Если данные загружаются во вложенном окне другого домена, добавьте для него отдельную строку @match.
 (function () {
-    const VERSION = '13';
+    const VERSION = '14';
     const IS_TOP = window.top === window.self;
     const RE_PUBLIC = /PUBLIC-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
     const cache = new Map();   // url -> текст (каждый файл запрашиваем один раз)
@@ -68,7 +69,7 @@
         const cnt = (t, re) => (t.match(re) || []).length;
         const checkedJson = Array.from(cache.entries())
             .filter(([k, t]) => t && (t[0] === '{' || t[0] === '[') && t.length > 500)
-            .map(([k, t]) => strip(k) + ' | ' + t.length + ' байт | descriptor: ' + (/"descriptor"\s*:/.test(t) ? 'да' : 'нет') + ', entities: ' + (/"entities"\s*:/.test(t) ? 'да' : 'нет'));
+            .map(([k, t]) => strip(k) + ' | ' + t.length + ' байт | descriptor: ' + (/"descriptor"\s*:/.test(t) ? 'да' : 'нет') + ', entities: ' + (/"entities"\s*:/.test(t) ? 'да' : 'нет') + ', levels: ' + (/"levels"\s*:/.test(t) ? 'да' : 'нет') + ', places: ' + (/"places"\s*:/.test(t) ? 'да' : 'нет'));
         const checked = Array.from(cache.entries())
             .filter(([k, t]) => /<svg[\s>]/i.test(t.slice(0, 2000)))
             .map(([k, t]) => strip(k) + ' | ' + t.length + ' байт | tc-row-no: ' + cnt(t, /tc-row-no/g) + ', tc-seat-no: ' + cnt(t, /tc-seat-no/g) +
@@ -80,7 +81,7 @@
             '\nфреймы, где работает помощник (' + fr.length + '):\n' + (fr.join('\n') || '  нет') +
             '\nзапросы fetch/XHR (' + xhr.length + ', до 70):\n' + xhr.slice(0, 70).join('\n') +
             '\nпроверенные SVG (адрес | размер | признаки):\n' + checked.slice(0, 20).join('\n') +
-            '\nпроверенные JSON (адрес | размер | descriptor, entities):\n' + checkedJson.slice(0, 20).join('\n') +
+            '\nпроверенные JSON (адрес | размер | признаки):\n' + checkedJson.slice(0, 20).join('\n') +
             '\nSVG-файлы (' + svgs.length + ', до 30):\n' + svgs.slice(0, 30).join('\n') +
             '\nпрочие, не js/css/шрифты (' + other.length + ', до 50):\n' + other.slice(0, 50).join('\n');
     }
@@ -300,7 +301,7 @@
             const t = await load(x);
             // JSON со схемой, где места описаны блоками (descriptor.entities)
             if (/"descriptor"\s*:\s*\{/.test(t) && /"entities"\s*:/.test(t)) { send({ type: 'rado-json', json: t }); return true; }
-            // JSON со схемой Afi-List: массив places (coord_x, coord_y) и/или decors
+            // JSON со схемой Afi-List (afisha.ru/wl/…): массив places (coord_x, coord_y) и/или decors
             if (/"places"\s*:\s*\[/.test(t) && /"coord_x"/.test(t)) { send({ type: 'afilist-json', json: t }); return true; }
             const p = check(t, x);
             if (p) { send(p); return true; }
