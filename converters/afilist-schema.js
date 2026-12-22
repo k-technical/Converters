@@ -60,16 +60,28 @@ function afilistBuild(data) {
     const groups = [];
     const r = seatR(5);
 
-    // Места: один общий сектор
-    const seatParts = [];
+    // Места: по секторам (поле sector у места). Если сектора нет, места идут в общую группу
+    const bySector = new Map();
+    const secNames = new Set();
+    let collisions = 0;
     places.forEach(p => {
         if (p.coord_x == null || p.coord_y == null) return;
         const row = p.row != null && String(p.row).trim() !== '' ? String(p.row) : '-';
         const seat = p.seat != null && String(p.seat).trim() !== '' ? String(p.seat) : '-';
-        seatParts.push('    <circle id="' + esc(fmtId(row, seat, false)) + '" cx="' + p.coord_x + '" cy="' + p.coord_y + '" r="' + r +
+        const sec = p.sector && typeof p.sector === 'object' ? p.sector : null;
+        const key = sec && (sec.id != null || sec.name) ? String(sec.id != null ? sec.id : sec.name) : '';
+        if (!bySector.has(key)) {
+            let title = key ? sectorTitle(sec.name, 'Сектор ' + key) : 'Места';
+            // разные сектора могут получить одно название после очистки: тогда добавляем id, чтобы названия не повторялись
+            if (secNames.has(title)) { title += ' ' + key; collisions++; }
+            secNames.add(title);
+            bySector.set(key, { title, parts: [] });
+        }
+        bySector.get(key).parts.push('    <circle id="' + esc(fmtId(row, seat, false)) + '" cx="' + p.coord_x + '" cy="' + p.coord_y + '" r="' + r +
             '" fill="none" stroke="' + SEAT_STROKE + '" stroke-width="1" data-row="' + esc(row) + '" data-place="' + esc(seat) + '"/>');
     });
-    if (seatParts.length) groups.push('  <g id="Места">\n' + seatParts.join('\n') + '\n  </g>');
+    bySector.forEach(g => groups.push('  <g id="' + esc(g.title) + '">\n' + g.parts.join('\n') + '\n  </g>'));
+    if (collisions) addWarn('Названия ' + collisions + ' секторов совпали после очистки: к ним добавлен id сектора');
 
     // Декоры: shape + text
     const shapes = decors.filter(d => d.type === 'shape');
@@ -109,7 +121,7 @@ function afilistBuild(data) {
     });
     if (textParts.length) groups.push('  <g id="Подписи">\n' + textParts.join('\n') + '\n  </g>');
 
-    return { groups, shapes, texts, places };
+    return { groups, shapes, texts, places, sectors: bySector.size };
 }
 
 // Схема может прийти в обёртке ({"data": {...}} и т.п.): ищем объект, где есть массив places или decors
@@ -158,7 +170,7 @@ function processAfilist() {
             result.groups.join('\n') + '\n</svg>';
 
         showPreview(svg);
-        setStatus('✓ Создано: ' + result.places.length + ' мест, ' + result.shapes.length + ' объектов');
+        setStatus('✓ Создано: ' + result.places.length + ' мест в ' + result.sectors + ' секторах, ' + result.shapes.length + ' объектов');
         document.getElementById('afilist-download').style.display = 'block';
     } catch (e) {
         handleError(e);
