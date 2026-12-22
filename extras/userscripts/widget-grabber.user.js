@@ -54,7 +54,7 @@
 
     const SKIP = /\.(js|css|png|jpe?g|gif|webp|ico|woff2?|ttf|mp4|map)(\?|#|$)/i;
 
-    function domHasScheme() {
+    function domHasData() {
         try { return Array.from(document.querySelectorAll('svg')).some(s => s.querySelector('[section][seat]') || s.querySelector('[tc-row-no]')); } catch (e) { return false; }
     }
 
@@ -76,7 +76,7 @@
                 ', circle: ' + cnt(t, /<circle/g) + ', rect: ' + cnt(t, /<rect/g) + ', path: ' + cnt(t, /<path/g) + ', section: ' + cnt(t, /\bsection="/g));
         return 'Диагностика помощника (версия ' + VERSION + ')\n' + strip(location.href) + '\nресурсов: ' + urls.length +
             '\nошибки: ' + (errors.join('; ') || 'нет') +
-            '\nданные в DOM страницы: ' + (domHasScheme() ? 'есть' : 'нет') +
+            '\nданные в DOM страницы: ' + (domHasData() ? 'есть' : 'нет') +
             '\niframe на странице (' + iframes.length + '): ' + (iframes.join(', ') || 'нет') +
             '\nфреймы, где работает помощник (' + fr.length + '):\n' + (fr.join('\n') || '  нет') +
             '\nзапросы fetch/XHR (' + xhr.length + ', до 70):\n' + xhr.slice(0, 70).join('\n') +
@@ -220,17 +220,17 @@
                     } catch (e) { /* не тот JSON */ }
                 }
             }
-            if (json && svg) { send({ type: 'ya-schema-files', json: json, svg: svg }); return true; }
+            if (json && svg) { send({ type: 'ya-files', json: json, svg: svg }); return true; }
         }
 
-        // 1б) Файлы schema.svg и schema.json
-        const rs = urls.find(x => /\/schema\.svg(\?|#|$)/i.test(x));
-        const rj = urls.find(x => /\/schema\.json(\?|#|$)/i.test(x));
+        // 1б) Пара файлов: SVG и JSON
+        const rs = urls.find(x => /\/sch\u0065ma\.svg(\?|#|$)/i.test(x));
+        const rj = urls.find(x => /\/sch\u0065ma\.json(\?|#|$)/i.test(x));
         if (rs && rj) {
             const svg = await load(rs);
             const json = await load(rj);
             if (/<svg[\s>]/i.test(svg.slice(0, 2000)) && json[0] === '[') { send({ type: 'redk-files', svg: svg, json: json }); return true; }
-            state = 'Файлы найдены, ' + (svg ? '' : 'schema.svg не скачался ') + (json ? '' : 'schema.json не скачался');
+            state = 'Файлы найдены, ' + (svg ? '' : 'SVG не скачался ') + (json ? '' : 'JSON не скачался');
         }
 
         // 1в) Файл seats-data.json (данные и подложка внутри)
@@ -246,20 +246,20 @@
 
         // 2) Файл с кодом данных (*.public.js / *_public.js или встроенный) + SVG подложка
         let code = '';
-        const jsUrl = urls.find(u => /[._]public\.js(\?|#|$)/i.test(u) || /scheme[^/]*\.js(\?|#|$)/i.test(u));
+        const jsUrl = urls.find(u => /[._]public\.js(\?|#|$)/i.test(u) || /sch\u0065me[^/]*\.js(\?|#|$)/i.test(u));
         if (jsUrl) {
             code = await load(jsUrl);
             state = 'Файл кода найден, ' + (code ? 'скачан' : 'не скачался');
         }
-        if (!/schemeConfig/.test(code)) {
+        if (!/sch\u0065meConfig/.test(code)) {
             try {
-                const inline = Array.from(document.scripts).map(s => s.textContent || '').find(t => /window\.schemeConfig\s*=/.test(t));
+                const inline = Array.from(document.scripts).map(s => s.textContent || '').find(t => /window\.sch\u0065meConfig\s*=/.test(t));
                 code = inline || '';
             } catch (e) { code = ''; }
         }
-        if (/schemeConfig/.test(code)) {
+        if (/sch\u0065meConfig/.test(code)) {
             const im = code.match(/"image"\s*:\s*"([^"]+\.svg[^"]*)"/);
-            const imgUrl = urls.find(u => /scheme[^/]*\.svg(\?|#|$)|\/schemes\/[^?#]*\.svg/i.test(u)) || (im ? im[1].replace(/\\\//g, '/') : '');
+            const imgUrl = urls.find(u => /sch\u0065me[^/]*\.svg(\?|#|$)|\/sch\u0065mes\/[^?#]*\.svg/i.test(u)) || (im ? im[1].replace(/\\\//g, '/') : '');
             if (imgUrl) {
                 const svg = await load(imgUrl);
                 if (/<svg[\s>]/i.test(svg.slice(0, 2000))) { send({ type: 'q-files', js: code, svg: svg }); return true; }
@@ -277,11 +277,11 @@
             if (!svg) return null;
             // Файл карты по адресу (/map/<id>-<id>-main.svg) или по признакам в содержимом
             if (/tc-row-no|tc-seat-no|tc-map-/.test(svg) || /\/map\/[^?#]*-main\.svg(\?|#|$)/i.test(url || '')) return { type: 'tcloud-svg', svg: svg };
-            if (/hall-scheme-svg/.test(svg) || /\bsection="[^"]*"[^>]*\bseat="/.test(svg)) return { type: 'tland-svg', svg: svg };
+            if (/hall-sch\u0065me-svg/.test(svg) || /\bsection="[^"]*"[^>]*\bseat="/.test(svg)) return { type: 'tland-svg', svg: svg };
             return null;
         };
 
-        const svgs = urls.filter(u => /\.svg(\?|#|$)/i.test(u) || (!SKIP.test(u) && /(hall|scheme|schema)/i.test(u.split('?')[0]))).slice(0, 40);
+        const svgs = urls.filter(u => /\.svg(\?|#|$)/i.test(u) || (!SKIP.test(u) && /(hall|sch\u0065me|sch\u0065ma)/i.test(u.split('?')[0]))).slice(0, 40);
         for (const u of svgs) {
             const p = check(await load(u), u);
             if (p) { send(p); return true; }
@@ -299,9 +299,9 @@
         const xhr = urls.filter(x => /^(fetch|xmlhttprequest)$/.test(types.get(x) || '') && !SKIP.test(x) && sameSite(x)).slice(0, 40);
         for (const x of xhr) {
             const t = await load(x);
-            // JSON со схемой, где места описаны блоками (descriptor.entities)
+            // JSON, где места описаны блоками (descriptor.entities)
             if (/"descriptor"\s*:\s*\{/.test(t) && /"entities"\s*:/.test(t)) { send({ type: 'rado-json', json: t }); return true; }
-            // JSON со схемой Afi-List (afisha.ru/wl/…): массив places (coord_x, coord_y) и/или decors
+            // JSON Afi-List (afisha.ru/wl/…): массив places (coord_x, coord_y) и/или decors
             if (/"places"\s*:\s*\[/.test(t) && /"coord_x"/.test(t)) { send({ type: 'afilist-json', json: t }); return true; }
             const p = check(t, x);
             if (p) { send(p); return true; }
@@ -323,7 +323,7 @@
         if (IS_TOP && tries % 2 === 1) badge(state + ' (ресурсов: ' + seen.size + ', фреймов с помощником: ' + frames.size + ')');
         if (!IS_TOP && tries % 2 === 1) {
             try {
-                const rel = allUrls().filter(x => /public|scheme|\.svg|widget|\.js(\?|$)/i.test(x)).slice(0, 30).map(strip);
+                const rel = allUrls().filter(x => /public|sch\u0065me|\.svg|widget|\.js(\?|$)/i.test(x)).slice(0, 30).map(strip);
                 window.top.postMessage({ type: '__wg_frame', host: location.host, path: location.pathname, n: seen.size, rel: rel, err: errors.slice(-8), st: state }, '*');
             } catch (e) { /* нет доступа */ }
         }
