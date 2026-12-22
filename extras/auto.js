@@ -1,7 +1,7 @@
 // Общая вкладка автозагрузки: ссылка открывается в новом окне, скрипт-помощник на странице отдаёт данные,
 // а тип данных определяет, какой конвертер их обрабатывает
 const AUTO_HANDLERS = {
-    'ya-schema-files': { label: 'Ya', apply: d => yaApplyBundle(d), download: () => downloadYa(), clear: () => clearYa() },
+    'ya-files': { label: 'Ya', apply: d => yaApplyBundle(d), download: () => downloadYa(), clear: () => clearYa() },
     'tcloud-svg': { label: 'T-cloud', apply: d => tcloudApplyBundle(d), download: () => downloadTcloud(), clear: () => clearTcloud() },
     'q-files': { label: 'Q-ti', apply: d => qApplyBundle(d), download: () => downloadQ(), clear: () => clearQ() },
     'tland-svg': { label: 'T-Land', apply: d => tlandApplyBundle(d), download: () => downloadTland(), clear: () => clearTland() },
