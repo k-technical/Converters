@@ -1,4 +1,6 @@
 // Модуль afilist: JSON (places, decors) -> SVG
+// coord_x и coord_y места - левый верхний угол клетки места 16x16, центр на половину размера правее и ниже
+const AFILIST_SEAT_SIZE = 16;
 let afilistText = '';
 
 function initAfilist() {
@@ -54,11 +56,20 @@ function afilistNearestNumericText(rect, texts) {
     return best;
 }
 
+// Прямоугольник сектора без мест: params {x, y, width, height}
+function afilistSimpleRect(q) {
+    const p = q && q.params;
+    if (!p) return null;
+    const x = Number(p.x), y = Number(p.y), w = Number(p.width), h = Number(p.height);
+    return (isFinite(x) && isFinite(y) && w > 0 && h > 0) ? { x, y, w, h } : null;
+}
+
 function afilistBuild(data) {
     const places = Array.isArray(data.places) ? data.places : [];
     const decors = Array.isArray(data.decors) ? data.decors : [];
     const groups = [];
-    const r = seatR(5);
+    const half = AFILIST_SEAT_SIZE / 2;
+    const r = seatR(half);
 
     // Места: по секторам (поле sector у места). Если сектора нет, места идут в общую группу
     const bySector = new Map();
@@ -77,11 +88,24 @@ function afilistBuild(data) {
             secNames.add(title);
             bySector.set(key, { title, parts: [] });
         }
-        bySector.get(key).parts.push('    <circle id="' + esc(fmtId(row, seat, false)) + '" cx="' + p.coord_x + '" cy="' + p.coord_y + '" r="' + r +
+        bySector.get(key).parts.push('    <circle id="' + esc(fmtId(row, seat, false)) + '" cx="' + (Number(p.coord_x) + half) + '" cy="' + (Number(p.coord_y) + half) + '" r="' + r +
             '" fill="none" stroke="' + SEAT_STROKE + '" stroke-width="1" data-row="' + esc(row) + '" data-place="' + esc(seat) + '"/>');
     });
     bySector.forEach(g => groups.push('  <g id="' + esc(g.title) + '">\n' + g.parts.join('\n') + '\n  </g>'));
     if (collisions) addWarn('Названия ' + collisions + ' секторов совпали после очистки: к ним добавлен id сектора');
+
+    // Сектора без мест (simple_sectors): если у них есть прямоугольник в params, он становится контуром сектора
+    let simpleCount = 0;
+    (Array.isArray(data.simple_sectors) ? data.simple_sectors : []).forEach(q => {
+        const b = afilistSimpleRect(q);
+        if (!b) return;
+        let title = sectorTitle(q.name, 'Сектор ' + (q.id != null ? q.id : simpleCount + 1));
+        if (secNames.has(title)) title += ' ' + (q.id != null ? q.id : simpleCount + 1);
+        secNames.add(title);
+        simpleCount++;
+        groups.push('  <g id="' + esc(title) + '">\n    <path id="Контур_1" d="M' + b.x + ' ' + b.y + ' H' + (b.x + b.w) + ' V' + (b.y + b.h) + ' H' + b.x +
+            ' Z" fill="none" stroke="#000000" stroke-width="1"/>\n  </g>');
+    });
 
     // Декоры: shape + text
     const shapes = decors.filter(d => d.type === 'shape');
@@ -116,12 +140,13 @@ function afilistBuild(data) {
         if (!p.text) return;
         const size = Number(p.size || 16);
         const color = p.color ? '#' + esc(p.color) : '#000000';
-        textParts.push('    <text x="' + Number(t.coord_x || 0) + '" y="' + Number(t.coord_y || 0) + '" font-family="Arial" font-size="' +
+        // coord_y у текста - верх блока, а не базовая линия: базовая линия ниже примерно на 0.92 размера шрифта (подобрано по реальной странице)
+        textParts.push('    <text x="' + Number(t.coord_x || 0) + '" y="' + (Number(t.coord_y || 0) + size * 0.92) + '" font-family="Arial" font-size="' +
             size + '" fill="' + color + '">' + esc(p.text) + '</text>');
     });
     if (textParts.length) groups.push('  <g id="Подписи">\n' + textParts.join('\n') + '\n  </g>');
 
-    return { groups, shapes, texts, places, sectors: bySector.size };
+    return { groups, shapes, texts, places, sectors: bySector.size, simple: simpleCount };
 }
 
 // Данные могут прийти в обёртке ({"data": {...}} и т.п.): ищем объект, где есть массив places или decors
@@ -152,11 +177,19 @@ function processAfilist() {
             if (x < minX) minX = x; if (y < minY) minY = y;
             if (x > maxX) maxX = x; if (y > maxY) maxY = y;
         };
-        (data.places || []).forEach(p => expand(Number(p.coord_x), Number(p.coord_y)));
+        (data.places || []).forEach(p => {
+            expand(Number(p.coord_x), Number(p.coord_y));
+            expand(Number(p.coord_x) + AFILIST_SEAT_SIZE, Number(p.coord_y) + AFILIST_SEAT_SIZE);
+        });
+        (Array.isArray(data.simple_sectors) ? data.simple_sectors : []).forEach(q => {
+            const b = afilistSimpleRect(q);
+            if (b) { expand(b.x, b.y); expand(b.x + b.w, b.y + b.h); }
+        });
         (data.decors || []).forEach(d => {
             const x = Number(d.coord_x || 0), y = Number(d.coord_y || 0);
             expand(x, y);
             if (d.type === 'shape' && d.params) expand(x + Number(d.params.width || 0), y + Number(d.params.height || 0));
+            if (d.type === 'text' && d.params) expand(x, y + Number(d.params.size || 16) * 1.2);
         });
         if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 700; maxY = 900; }
 
@@ -170,7 +203,7 @@ function processAfilist() {
             result.groups.join('\n') + '\n</svg>';
 
         showPreview(svg);
-        setStatus('✓ Создано: ' + result.places.length + ' мест в ' + result.sectors + ' секторах, ' + result.shapes.length + ' объектов');
+        setStatus('✓ Создано: ' + result.places.length + ' мест в ' + result.sectors + ' секторах' + (result.simple ? ', секторов без мест: ' + result.simple : '') + ', ' + result.shapes.length + ' объектов');
         document.getElementById('afilist-download').style.display = 'block';
     } catch (e) {
         handleError(e);
